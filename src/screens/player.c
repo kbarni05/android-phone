@@ -448,15 +448,18 @@ static Item lib_item(void) { Item it; memset(&it, 0, sizeof it); snprintf(it.id,
 static int at_credits(void) {
   double d = dur(), t = video_time(); if (!(d > 0) || live_title()) return 0;
   if (P.outro.has && P.outro.s > d * 0.5 && t >= P.outro.s) return 1;
-  double tail = episodic() ? fmin(120, d * 0.1) : fmin(300, d * 0.06); return d - t <= tail || t / d > 0.95;
+  int wp = atoi(store_get("watchedPct", "90")); if (wp < 75) wp = 75; else if (wp > 98) wp = 98; /* (configurable mark-watched threshold) */
+  double tail = episodic() ? fmin(120, d * 0.1) : fmin(300, d * 0.06); return d - t <= tail || (t / d) * 100.0 >= wp;
 }
 /* Continue Watching keeps a series at the latest episode watched: a newer one (or the same) takes the place as soon as
    it plays; an earlier one only once it is really watched (5 minutes, or 40 % of a short one), and then the episodes
    after it are unwatched (watching again from there); a special (season 0) never moves it */
 #define BACK_S 300.0
 static void ep_decide(void) {
-  if (P.epState) return; if (!P.videos && P.vid[0] && strcmp(P.vid, P.id) && P.played < 20) return; /* (the episode list still coming: up to 20 s of playback, then as before) */
-  P.epState = 1; if (!episodic() || !P.videos) return;
+  if (P.epState) return;
+  if (!episodic()) { P.epState = 1; return; } /* (#166: movies always save progress immediately, even if vid != id) */
+  if (!P.videos && P.vid[0] && strcmp(P.vid, P.id) && P.played < 20) return; /* (the episode list still coming: up to 20 s of playback, then as before) */
+  P.epState = 1; if (!P.videos) return;
   int sn, sp; int rn = lib_ep_rank(P.videos, P.vid, &sn); if (sn == 0) { P.epState = 3; return; }
   cJSON *l = lib_get(P.id); const char *cur = js_str(js_obj(l, "state"), "video_id", ""); if (!*cur || !strcmp(cur, P.vid)) return;
   int rp = lib_ep_rank(P.videos, cur, &sp); if (rn >= 0 && rp >= 0 && sp != 0 && rn < rp) { P.epState = 2; fprintf(stderr, "[lib] an earlier episode: the series stays at its place until this one is watched a while\n"); }
@@ -483,7 +486,9 @@ static int wrong_file(void) {
   if (!(d > 0 && to > 5 && dn < d * 0.5 && (dn < 600 || to > dn - 30))) { P.wrong = -1; return 0; }
   P.wrong = 1; fprintf(stderr, "[player] not the file this place was kept in (%.0f s long, that one %.0f s, the place at %.0f s): nothing kept or marked\n", dn, d, to); return 1;
 }
-static void save_progress(int push) { double d = dur(); if (!P.id[0] || no_lib() || P.isTrailer || d <= 0 || live_title() || getenv("SB_PLAY_NOSAVE")) return; if (wrong_file()) return; /* (a live broadcast: no place in Continue Watching, nothing to resume) */ /* (SB_PLAY_NOSAVE: development plays leave the library alone) */
+static void save_progress(int push) { double d = dur(), vt = video_time(); if (!P.id[0] || no_lib() || P.isTrailer || d <= 0 || live_title() || getenv("SB_PLAY_NOSAVE")) return; if (wrong_file()) return; /* (a live broadcast: no place in Continue Watching, nothing to resume) */ /* (SB_PLAY_NOSAVE: development plays leave the library alone) */
+  if (!P.live && vt < 5) return; /* (#166: backing out while loading/buffering must never overwrite a saved position with 0) */
+  if (!P.didResume && vt < 5 && P.played < 5) return; /* (#166: don't clobber existing CW position before resume completes) */
   ep_decide(); if (P.epState != 1) return; /* an earlier episode not watched long enough yet, or a special: the series keeps its place */
   int ep = episodic() && P.next.has && P.next.vid[0];
   if (P.marked && !ep) return; /* watched to the credits, nothing after it: out of Continue Watching (marking it set its place to the start) */
@@ -491,8 +496,8 @@ static void save_progress(int push) { double d = dur(); if (!P.id[0] || no_lib()
   /* an episode watched to its credits with the next one out: the series waits at the start of the next one, as the
      official apps keep it (video_id the next, offset 1), so it stays in Continue Watching on the next episode */
   if (ep && (P.marked || P.ended || at_credits())) lib_set_progress(P.id, &it, P.next.vid, 1, 0, push);
-  else lib_set_progress(P.id, &it, P.vid, video_time() * 1000, d * 1000, push);
-  if (push) fprintf(stderr, "[lib] place kept: %s at %.0f of %.0f s\n", P.vid, video_time(), d);
+  else if (vt > 0) lib_set_progress(P.id, &it, P.vid, vt * 1000, d * 1000, push);
+  if (push && vt > 0) fprintf(stderr, "[lib] place kept: %s at %.0f of %.0f s\n", P.vid, vt, d);
   P.lastSave = now_(); }
 /* a file far too short for the title (a debrid service's few-second clip while the real one isn't ready): never marks it watched */
 static int too_short(void) { double dn = dur(); if (dn <= 0 || dn >= 180) return 0; const char *rt = js_str(P.meta, "runtime", ""); double m = atof(rt); /* ("122 min"; none said: a whole title is never under 3 minutes) */
@@ -1519,6 +1524,57 @@ static void prompt_go(int i) {
   else if (!strcmp(id, "coll")) { mark_watched(); save_progress(1); closeColl = 1; close_player(0, 0); } /* the next film: its page, its streams open */
   else go_next();
 }
+static double sleepAt, replayUntil; static int sleepEndEp, replaySubWasOff, bingeCount;
+static double next_countdown_sec(void) { int v = atoi(store_get("nextCountdown", "10")); return (v == 0 || v == 3 || v == 5 || v == 10 || v == 15) ? (double)v : 10.0; }
+static int binge_limit_hit(void) { int lim = atoi(store_get("bingeLimit", "0")); return lim > 0 && bingeCount >= lim; }
+static void sleep_apply_setting(void) {
+  const char *v = store_get("sleepTimer", "0"); sleepAt = 0; sleepEndEp = 0;
+  if (!strcmp(v, "ep")) sleepEndEp = 1;
+  else { int m = atoi(v); if (m > 0) sleepAt = now_() + m * 60.0; }
+}
+void player_sleep_cycle(void) {
+  static const char *const V[6] = { "0", "15", "30", "60", "90", "ep" };
+  static const char *const L[6] = { "Sleep timer off", "Sleep timer: 15 min", "Sleep timer: 30 min", "Sleep timer: 60 min", "Sleep timer: 90 min", "Sleep timer: End of episode" };
+  const char *cur = store_get("sleepTimer", "0"); int i = 0;
+  for (int k = 0; k < 6; k++) if (!strcmp(cur, V[k])) { i = k; break; }
+  i = (i + 1) % 6; store_set("sleepTimer", V[i]); sleep_apply_setting();
+  toast(T(L[i]), 2000, NULL);
+}
+int player_sleep_status(int *endEp) { if (endEp) *endEp = sleepEndEp; if (sleepAt > 0) { int m = (int)ceil((sleepAt - now_()) / 60.0); return m < 1 ? 1 : m; } return 0; }
+void player_instant_replay(void) {
+  if (live_bcast() || dur() <= 0) return;
+  double to = video_time() - 10.0; if (to < 0) to = 0;
+  video_seek(to);
+  if (!strcmp(P.curSub, "off")) { P.autoSubDone = 0; auto_sub(); if (strcmp(P.curSub, "off")) { replaySubWasOff = 1; replayUntil = now_() + 15.0; } }
+  toast(T("Instant replay (-10 s)"), 1600, NULL);
+}
+void player_scene_bookmark(void) {
+  if (live_bcast() || dur() <= 0 || !P.id[0]) return;
+  unsigned h = 2166136261u;
+  for (const char *p = P.vid[0] ? P.vid : P.id; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
+  char k[32]; snprintf(k, sizeof k, "bm_%08x", h);
+  static double lastJumpAt;
+  double cur = video_time(), saved = atof(store_get(k, "-1"));
+  if (saved >= 0 && saved < dur() && fabs(cur - saved) > 5.0 && now_() - lastJumpAt > 3.0) {
+    lastJumpAt = now_(); video_seek(saved);
+    char ft[24], msg[96]; fmt_time(saved, ft, sizeof ft);
+    snprintf(msg, sizeof msg, "%s: %s", T("Jumped to bookmark"), ft); toast(msg, 2000, NULL);
+  } else {
+    char v[24], ft[24], msg[96]; snprintf(v, sizeof v, "%.1f", cur); store_set(k, v);
+    fmt_time(cur, ft, sizeof ft);
+    snprintf(msg, sizeof msg, "%s: %s", T("Bookmark saved"), ft); toast(msg, 2000, NULL);
+  }
+}
+void player_oled_dim_cycle(void) {
+  static const char *const V[4] = { "0", "15", "30", "45" };
+  const char *cur = store_get("oledDim", "0"); int i = 0;
+  for (int k = 0; k < 4; k++) if (!strcmp(cur, V[k])) { i = k; break; }
+  i = (i + 1) % 4; store_set("oledDim", V[i]);
+  char msg[64];
+  if (i == 0) snprintf(msg, sizeof msg, "%s", T("Night dimmer off"));
+  else snprintf(msg, sizeof msg, "%s: %s%%", T("Night dimmer"), V[i]);
+  toast(msg, 1800, NULL);
+}
 static void check_prompt(void) {
   double d = dur(); if (d <= 0 || P.seekT >= 0) return; double t = video_time(); int want = 0, big = 0;
   int skipOn = strcmp(skip_mode(), "off") != 0; /* Off: no intro / recap button at all (the next episode's card stays) */
@@ -1532,7 +1588,10 @@ static void check_prompt(void) {
     if (!paused() && !strcmp(skip_mode(), "auto")) { double e = want == 1 ? P.intro.e : P.recap.e, dd = e - t - 1; P.prompt.autoN = 1; P.prompt.t0 = now_(); P.prompt.adur = dd < 2.5 ? 2.5 : dd > 6 ? 6 : dd; } }
   else if (want == 3) { P.prompt.nmk = 0; P.prompt.b[0].id = "credits"; { int o = P.prompt.nmk; snprintf(P.prompt.b[o].lb, 48, "%s", T("Watch credits")); P.prompt.b[o].main = 0; P.prompt.b[o + 1].id = P.next.has ? "next" : P.coll.has ? "coll" : "sim"; snprintf(P.prompt.b[o + 1].lb, 48, "%s", P.next.has ? T("Next episode") : P.coll.has ? T("Next film") : T("Something similar")); P.prompt.b[o + 1].main = 1; P.prompt.nbtn = o + 2; }
     /* credits + autoplay on: "Next episode" fills up and plays by itself unless you pick something */
-    if (P.next.has && strcmp(store_get("bingeWatch", "true"), "false") && strcmp(store_get("enableNextVideo", "true"), "false")) { P.prompt.autoN = 1; P.prompt.t0 = now_(); P.prompt.adur = 10; } }
+    double ncd = next_countdown_sec();
+    if (P.next.has && ncd > 0 && strcmp(store_get("bingeWatch", "true"), "false") && strcmp(store_get("enableNextVideo", "true"), "false")) {
+      if (binge_limit_hit()) { toast(T("Still watching? Press OK for next episode"), 3500, NULL); }
+      else { P.prompt.autoN = 1; P.prompt.t0 = now_(); P.prompt.adur = ncd; } } }
   P.prompt.idx = P.prompt.nbtn ? P.prompt.nbtn - 1 : 0;
   if (want && big && P.mode == 0) P.mode = 3; /* the credits card takes the focus */
   if (!want && P.mode == 3) P.mode = 0;
@@ -1832,6 +1891,24 @@ static int ep_unaired(const cJSON *e) { const char *rel = js_str(e, "released", 
 #define STUDIO_TAB 1 /* a TV (and a computer): Player Studio its own tab, last */
 #endif
 static int studio_tab_on(void) { int k = P.tray.kind < 0 ? -P.tray.kind : P.tray.kind; return STUDIO_TAB && k == 4 && !P.isTrailer && P.tray.ntabs > 1 && P.tray.tab == P.tray.ntabs - 1; } /* (the subtitles tray on its Player Studio tab) */
+static int sub_tray_lang_ok(const char *lang) { /* (#162: filter subtitle tray to chosen languages) */
+  const char *f = store_get("subsTrayFilter", "all");
+  if (!f || !*f || !strcmp(f, "all")) return 1;
+  if (!lang || !*lang) return 0;
+  if (!strcmp(f, "def")) { const char *w = want_sub(); return *w ? lang_match(lang, w) : 1; }
+  if (!strcmp(f, "def+eng")) { const char *w = want_sub(); return (*w && lang_match(lang, w)) || lang_match(lang, "eng"); }
+  const char *p = f;
+  while (*p) {
+    while (*p == ' ' || *p == ',') p++;
+    if (!*p) break;
+    const char *e = p; while (*e && *e != ',' && *e != ' ') e++;
+    char tok[24]; size_t n = (size_t)(e - p); if (n >= sizeof tok) n = sizeof tok - 1;
+    memcpy(tok, p, n); tok[n] = 0;
+    if (lang_match(lang, tok)) return 1;
+    p = e;
+  }
+  return 0;
+}
 static void tray_data(void) {
   struct { int kind; } t = { P.tray.kind }; P.tray.ntabs = 0; P.tray.n = 0; cols_clear(); P.tray.title[0] = 0;
   if (t.kind == 4) { /* subtitles: four columns; with subtitles addons installed (or subtitles the stream carried), a second tab lists theirs by language */
@@ -1850,17 +1927,17 @@ static void tray_data(void) {
     else if (!addonsTab) {
       snprintf(c1->title, 64, "%s", P.isTrailer ? T("Subtitles") : T("In the file")); snprintf(c2->title, 64, "%s", P.isTrailer ? T("Languages") : "OpenSubtitles");
       x = col_add(c1, 4); snprintf(x->lb, 200, "%s", T("Off")); x->on = !strcmp(P.curSub, "off"); snprintf(x->u, 1024, "off");
-      if (!P.isTrailer) { if (!P.embKnown && !P.nEmb) { col_add(c1, 1); col_add(c1, 1); } /* the file's head is still being read */ else if (!P.nEmb) { x = col_add(c1, 0); snprintf(x->lb, 200, "%s", T("None in this file")); } else for (int i = 0; i < P.nEmb; i++) { x = col_add(c1, 4); emb_label(i, x->lb, 200); sub_tag_emb(i, x->tag, sizeof x->tag); x->i = P.emb[i].idx; if (i < 16 && embKind[i] == 3 && P.dts.conv && !pics_ours(i)) x->grey = 1; /* (converted here: that stream carries no subtitle track for the TV to draw) */ char k[16]; snprintf(k, sizeof k, "emb:%d", P.emb[i].idx); x->on = !strcmp(P.curSub, k); x->spin = x->on && SL.wait; snprintf(x->u, 1024, "%s", k); } }
+      if (!P.isTrailer) { if (!P.embKnown && !P.nEmb) { col_add(c1, 1); col_add(c1, 1); } /* the file's head is still being read */ else if (!P.nEmb) { x = col_add(c1, 0); snprintf(x->lb, 200, "%s", T("None in this file")); } else { int kept = 0; for (int i = 0; i < P.nEmb; i++) { char k[16]; snprintf(k, sizeof k, "emb:%d", P.emb[i].idx); int isOn = !strcmp(P.curSub, k); if (!isOn && !sub_tray_lang_ok(P.emb[i].lang)) continue; kept++; x = col_add(c1, 4); emb_label(i, x->lb, 200); sub_tag_emb(i, x->tag, sizeof x->tag); x->i = P.emb[i].idx; if (i < 16 && embKind[i] == 3 && P.dts.conv && !pics_ours(i)) x->grey = 1; /* (converted here: that stream carries no subtitle track for the TV to draw) */ x->on = isOn; x->spin = x->on && SL.wait; snprintf(x->u, 1024, "%s", k); } if (!kept) { x = col_add(c1, 0); snprintf(x->lb, 200, "%s", T("None found")); } } }
       /* the built-in OpenSubtitles list (the addons' are in their own tab) */
       int onExt = sub_row(1, P.ext, P.nExt);
-      for (int i = 0; i < P.nExt; i++) { int same = 0; for (int j = 0; j < P.nExt; j++) if (!strcmp(P.ext[j].lang, P.ext[i].lang)) same++; x = col_add(c2, 4); sub_tag_url(P.ext[i].url, x->tag, sizeof x->tag); if (same > 1) snprintf(x->lb, 200, "%s %d", T(P.ext[i].name), P.ext[i].n); /* the page's two spaces show as one */ else snprintf(x->lb, 200, "%s", T(P.ext[i].name)); tag_forced(x->lb, 200, P.ext[i].forced); x->on = i == onExt; x->spin = x->on && SL.wait; x->ls = 1; x->i = i; snprintf(x->u, 1024, "%s", P.ext[i].url); }
+      for (int i = 0; i < P.nExt; i++) { if (i != onExt && !sub_tray_lang_ok(P.ext[i].lang)) continue; int same = 0; for (int j = 0; j < P.nExt; j++) if (!strcmp(P.ext[j].lang, P.ext[i].lang)) same++; x = col_add(c2, 4); sub_tag_url(P.ext[i].url, x->tag, sizeof x->tag); if (same > 1) snprintf(x->lb, 200, "%s %d", T(P.ext[i].name), P.ext[i].n); /* the page's two spaces show as one */ else snprintf(x->lb, 200, "%s", T(P.ext[i].name)); tag_forced(x->lb, 200, P.ext[i].forced); x->on = i == onExt; x->spin = x->on && SL.wait; x->ls = 1; x->i = i; snprintf(x->u, 1024, "%s", P.ext[i].url); }
       if (!c2->n) { if (P.extLoading && !P.isTrailer) { col_add(c2, 1); col_add(c2, 1); col_add(c2, 1); } else { x = col_add(c2, 0); snprintf(x->lb, 200, "%s", T("None found")); } }
     } else {
       /* the addons' tab: their languages (the one you read first, then by name), and the chosen language's subtitles
          from every addon, each with its addon's name */
       const char *w = want_sub(); char keys[64][24], names[64][64], onKey[24] = ""; int cnt[64], nk = 0, onAdx = sub_row(2, P.adx, P.nAdx);
       if (onAdx >= 0) subs_lang_canon(P.adx[onAdx].lang, onKey, sizeof onKey);
-      for (int i = 0; i < P.nAdx; i++) { const SubEntry *e = &P.adx[i]; char k[24]; subs_lang_canon(e->lang, k, sizeof k); int f = -1; for (int q = 0; q < nk; q++) if (!strcmp(keys[q], k)) f = q;
+      for (int i = 0; i < P.nAdx; i++) { const SubEntry *e = &P.adx[i]; char k[24]; subs_lang_canon(e->lang, k, sizeof k); if (!(onKey[0] && !strcmp(onKey, k)) && !sub_tray_lang_ok(e->lang)) continue; int f = -1; for (int q = 0; q < nk; q++) if (!strcmp(keys[q], k)) f = q;
         if (f < 0 && nk < 64) { f = nk++; snprintf(keys[f], 24, "%s", k); snprintf(names[f], 64, "%s", T(e->name)); cnt[f] = 0; } if (f >= 0) cnt[f]++; }
       for (int a = 1; a < nk; a++) for (int b = a; b > 0; b--) { int pa = lang_match(keys[b - 1], w), pb = lang_match(keys[b], w); if (pb > pa || (pb == pa && strcasecmp(names[b - 1], names[b]) > 0)) { char t1[24], t2[64]; int tc = cnt[b]; snprintf(t1, 24, "%s", keys[b]); snprintf(t2, 64, "%s", names[b]); snprintf(keys[b], 24, "%s", keys[b - 1]); snprintf(names[b], 64, "%s", names[b - 1]); cnt[b] = cnt[b - 1]; snprintf(keys[b - 1], 24, "%s", t1); snprintf(names[b - 1], 64, "%s", t2); cnt[b - 1] = tc; } else break; }
       int have = 0; for (int q = 0; q < nk; q++) if (!strcmp(keys[q], P.subLang)) have = 1;
@@ -2078,12 +2155,12 @@ static void live_card_draw(void);
 /* ---- the delay card: the subtitles' timing set while watching. A small card at the top with - and + (a quarter of a
    second each), the delay between them, play / pause and Done; the picture and the lines stay in view, so a change is
    seen at once. Back or Done closes it (mode 4) ---- */
-#define DLY_STEP 0.25
+static double dly_step(void) { double s = atof(store_get("subDelayStep", "0.25")); return (s >= 0.05 && s <= 2.0) ? s : 0.25; } /* (configurable subtitle delay step) */
 static void dly_open(void) { close_tray(); P.osd = 0; P.mode = 4; P.dlyF = 0; mo_set(&P.dlyR, 0); mo_to(&P.dlyA, 1, .28f, C_OUT, 0); }
 static void dly_close(void) { P.mode = 0; mo_to(&P.dlyA, 0, .2f, C_EASE, 0); }
-static void dly_change(double d) { double v = P.subDelay + d; v = floor(v / DLY_STEP + 0.5) * DLY_STEP; if (v > 120) v = 120; if (v < -120) v = -120; P.subDelay = fabs(v) < 1e-6 ? 0 : v; P.dlyAt = now_(); fprintf(stderr, "[subs] delay %+.2f s\n", P.subDelay); }
-static void dly_act(int i) { P.dlyF = i; mo_to(&P.dlyR, (float)i, .18f, C_OUT, 0);
-  if (i == 0) dly_change(-DLY_STEP); else if (i == 1) dly_change(DLY_STEP); else if (i == 2) toggle(); else dly_close(); }
+static void dly_change(double d) { double st = dly_step(), v = P.subDelay + d; v = floor(v / st + 0.5) * st; if (v > 120) v = 120; if (v < -120) v = -120; P.subDelay = fabs(v) < 1e-6 ? 0 : v; P.dlyAt = now_(); fprintf(stderr, "[subs] delay %+.2f s\n", P.subDelay); }
+static void dly_act(int i) { P.dlyF = i; mo_to(&P.dlyR, (float)i, .18f, C_OUT, 0); double st = dly_step();
+  if (i == 0) dly_change(-st); else if (i == 1) dly_change(st); else if (i == 2) toggle(); else dly_close(); }
 static void dly_key(int k) {
   if (k == K_LEFT) { if (P.dlyF > 0) { P.dlyF--; mo_to(&P.dlyR, (float)P.dlyF, .18f, C_OUT, 0); } else nudge_start(&P.nudge, k); }
   else if (k == K_RIGHT) { if (P.dlyF < 3) { P.dlyF++; mo_to(&P.dlyR, (float)P.dlyF, .18f, C_OUT, 0); } else nudge_start(&P.nudge, k); }
@@ -2505,6 +2582,7 @@ void player_title_hint(const Item *it) {
   if (!P.bg[0]) snprintf(P.bg, sizeof P.bg, "%s", it->background[0] ? it->background : it->poster); if (!P.logo[0]) snprintf(P.logo, sizeof P.logo, "%s", it->logo);
 }
 void player_play(const Stream *s, const char *type, const char *id, const char *vid, int fromStart) {
+  bingeCount = 0; sleep_apply_setting();
 #ifdef SB_PHONE
   if (!P.open) { extern void phone_player_reset(void); phone_player_reset(); }
 #endif
@@ -3043,11 +3121,14 @@ void player_tick(float dt) {
       if (ends <= 3 || !P.liveStream) { fprintf(stderr, "[player] the channel's stream ended: fetched again (%d)\n", ends); video_unload(); P.live = 0; P.liveT0 = 0; P.quiet = 1; video_load(P.url); return; }
       ends = 0; fail("the channel's stream keeps ending"); return; }
     if (vs == VID_ENDED && !P.ended && live_reload("the stream ended")) vs = video_state();
-    if (vs == VID_ENDED && !P.ended) { P.ended = 1; int wf = wrong_file(); if (!wf) scrobble_player_end(video_time(), dur(), 1); save_progress(1); mark_watched(); if (strcmp(store_get("bingeWatch", "true"), "false") && strcmp(store_get("enableNextVideo", "true"), "false") && P.next.has && !wf) P.endGoAt = now_() + 0.6; else close_player(0, 0); }
+    if (sleepAt > 0 && now_() >= sleepAt && !paused()) { sleepAt = 0; store_set("sleepTimer", "0"); video_pause(); save_progress(1); toast(T("Sleep timer paused playback"), 3500, NULL); } /* (#1: sleep timer) */
+    if (replaySubWasOff && now_() >= replayUntil) { replaySubWasOff = 0; subs_off(); } /* (#2: instant replay temp subs) */
+    if (sleepEndEp && vs == VID_ENDED && !P.ended) { sleepEndEp = 0; store_set("sleepTimer", "0"); P.ended = 1; save_progress(1); mark_watched(); video_pause(); toast(T("Sleep timer paused playback"), 3500, NULL); return; }
+    if (vs == VID_ENDED && !P.ended) { P.ended = 1; int wf = wrong_file(); if (!wf) scrobble_player_end(video_time(), dur(), 1); save_progress(1); mark_watched(); if (strcmp(store_get("bingeWatch", "true"), "false") && strcmp(store_get("enableNextVideo", "true"), "false") && P.next.has && !wf && !binge_limit_hit()) { bingeCount++; P.endGoAt = now_() + 0.6; } else close_player(0, 0); }
     if (P.endGoAt && now_() >= P.endGoAt) { P.endGoAt = 0; go_next(); if (!P.open || P.closing) return; }
     check_prompt();
     if (P.prompt.autoN && (P.prompt.k == 1 || P.prompt.k == 2) && now_() - P.prompt.t0 >= P.prompt.adur && !paused()) prompt_go(0);
-    else if (P.prompt.autoN && P.prompt.k == 3 && now_() - P.prompt.t0 >= 10) { P.prompt.autoN = 0; next_auto(); }
+    else if (P.prompt.autoN && P.prompt.k == 3 && now_() - P.prompt.t0 >= (P.prompt.adur > 0 ? P.prompt.adur : 10.0)) { P.prompt.autoN = 0; bingeCount++; next_auto(); }
     if (!P.live) return; /* a new episode is being found */
     const char *r = res_of_video(video_width(), video_height()); if (*r && !P.isTrailer) P.res = r;
     info_update();
@@ -3177,14 +3258,35 @@ static void draw_mkv_line(const MkvLine *l, float bx, float by, int px, uint32_t
 static int subDrew; /* draw_subs put a line on screen this frame */
 /* a cue's lines, centred, their top at y: one box round them (the Background), each line's outline, then the line (the
    film's lines, and the Player studio's sample ones: mw the widest line) */
+static int sub_is_rtl(void) { /* (#127: RTL-aware subtitle alignment) */
+  const char *l = "";
+  if (!strncmp(P.curSub, "ext:", 4)) l = P.pick.lang; else if (!strncmp(P.curSub, "emb:", 4)) { int n = atoi(P.curSub + 4); for (int i = 0; i < P.nEmb; i++) if (P.emb[i].idx == n) l = P.emb[i].lang; }
+  return !strncasecmp(l, "ar", 2) || !strncasecmp(l, "he", 2) || !strncasecmp(l, "iw", 2) || !strncasecmp(l, "fa", 2) || !strncasecmp(l, "per", 3) || !strncasecmp(l, "ur", 2);
+}
+static int sub_align(void) {
+  const char *v = store_get("subsAlign", "auto");
+  if (!strcmp(v, "left")) return ALIGN_LEFT;
+  if (!strcmp(v, "right")) return ALIGN_RIGHT;
+  if (!strcmp(v, "center")) return ALIGN_CENTER;
+  return sub_is_rtl() ? ALIGN_RIGHT : ALIGN_CENTER;
+}
+static int sub_outline_px(void) { int w = atoi(store_get("subsOutlineW", "2")); return w < 1 ? 1 : (w > 4 ? 4 : w); } /* (#5) */
+static int sub_shadow_mode(void) { const char *s = store_get("subsShadow", "off"); return !strcmp(s, "strong") ? 2 : !strcmp(s, "soft") ? 1 : 0; } /* (#5) */
+static void sub_draw_outlined(const char *s, float x, float y, int px, uint32_t col, uint32_t ol, int al) {
+  int ow = sub_outline_px(), sh = sub_shadow_mode();
+  text_flags_on(0);
+  if (sh) text_draw(s, x + (sh == 2 ? 4 : 3), y + (sh == 2 ? 5 : 3), px, subw(), BLACK_A(sh == 2 ? 210 : 130), 0, 0, al);
+  for (int d = 0; d < 8; d++) { static const float ox[8] = { -1, 1, 0, 0, -0.7f, 0.7f, -0.7f, 0.7f }, oy[8] = { 0, 0, -1, 1, -0.7f, 0.7f, 0.7f, -0.7f }; text_draw(s, x + ox[d] * ow, y + oy[d] * ow, px, subw(), ol, 0, 0, al); }
+  text_flags_on(1);
+  text_draw(s, x, y, px, subw(), col, 0, 0, al);
+}
 static void sub_lines_draw(char **lp, int lines, float mw, float y, int px, uint32_t col, uint32_t ol, float bo) {
-  float lh = px * 1.35f;
-  if (bo > 0) gfx_rrect(SB_W / 2 - mw / 2 - 16, y - 2, mw + 32, lines * lh + 4, 8, BLACK_A((int)(bo * 255))); /* one box around the lines, as the page's span */
+  float lh = px * 1.35f; int al = sub_align();
+  float bx = al == ALIGN_LEFT ? 100.0f : al == ALIGN_RIGHT ? SB_W - 100.0f : SB_W / 2.0f;
+  float x0 = al == ALIGN_CENTER ? bx - mw / 2 : al == ALIGN_RIGHT ? bx - mw : bx;
+  if (bo > 0) gfx_rrect(x0 - 16, y - 2, mw + 32, lines * lh + 4, 8, BLACK_A((int)(bo * 255))); /* one box around the lines, as the page's span */
   for (int i = 0; i < lines; i++) {
-    text_flags_on(0); /* (the outline: words only, a flag once over the fill: #114) */
-    for (int d = 0; d < 8; d++) { static const float ox[8] = { -2, 2, 0, 0, -1, 1, -1, 1 }, oy[8] = { 0, 0, -2, 2, -1, 1, 1, -1 }; text_draw(lp[i], SB_W / 2 + ox[d], y + oy[d] + (lh - text_line_height(px)) / 2, px, subw(), ol, 0, 0, ALIGN_CENTER); }
-    text_flags_on(1);
-    text_draw(lp[i], SB_W / 2, y + (lh - text_line_height(px)) / 2, px, subw(), col, 0, 0, ALIGN_CENTER); y += lh; }
+    sub_draw_outlined(lp[i], bx, y + (lh - text_line_height(px)) / 2, px, col, ol, al); y += lh; }
 }
 /* the picture track drawn here: its decoder open while it is the one on (core/picsubs.c), the playhead handed to it each
    frame (a jump is a seek), given up after three bad packets in a row (said, and the usual choice instead) */

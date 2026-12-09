@@ -132,6 +132,13 @@ static void a_dl(int a, int b) { (void)a; (void)b; if (dlMode == 2) { dlOpen = !
   if (s0 >= 0) { ph_dl_toggle(it.id, vid); pplat_haptic_k(HK_PICK, 0.7f); return; } /* (its button shows it: no words) */ /* again: pause or go on (held: Downloads) */
   char ep[200] = ""; { int se = 0, e = 0; const char *c = strchr(vid, ':'); if (c && sscanf(c, ":%d:%d", &se, &e) == 2) snprintf(ep, sizeof ep, "S%d E%d", se, e); }
   if (ph_dl_add_quiet(&it, vid, ep, st)) pplat_haptic(); } /* (a torrent playing: it keeps what plays from now on, the film as it is) */
+extern int player_sleep_status(int *endEp); extern void player_sleep_cycle(void); extern void player_instant_replay(void); extern void player_scene_bookmark(void); extern void player_oled_dim_cycle(void);
+static int holdBoost; static float holdPrevSpeed = 1; static double holdDownAt; /* (mobile QoL: 2x hold-to-speed-boost) */
+static void a_tool(int a, int b) { (void)b; pplat_haptic_k(HK_TICK, 0.6f); keep();
+  if (a == 1) player_sleep_cycle();
+  else if (a == 2) { a_back(0, 0); player_instant_replay(); }
+  else if (a == 3) { a_back(0, 0); player_scene_bookmark(); }
+  else if (a == 4) player_oled_dim_cycle(); }
 static void a_zap(int sd, int b) { (void)b; keep(); live_zap(sd > 0 ? 1 : -1); pplat_haptic_k(HK_TICK, 0.6f); } /* a channel: the next one, or the one before */
 static void a_todl(int a, int b) { (void)a; (void)b; player_back(); app_go(SCR_DISC, NULL, 1); }
 #define TOPY 74.0f
@@ -462,7 +469,22 @@ static void panel_draw(void) {
     if (key != lastKey) { dir = key > lastKey ? 1 : -1; if (lastKey >= 0 && panA.v > 0.5f) { tween_set(&navA, 0); tween_to(&navA, 1, 0.3f, EASE_WEB); } else tween_set(&navA, 1); lastKey = key; }
     tween_tick(&navA, phDt); gfx_offset_push(dir * (1 - navA.v) * 70, 0); gfx_opacity_push(0.15f + 0.85f * navA.v); } /* the new list comes in from its side */
   float y = lt - panV.pos; int two = 0; splitX = -1;
-  if (kind == 6) { for (int i = 0; i < 6; i++) { char l[16]; snprintf(l, sizeof l, "%g\xc3\x97", SPEEDS[i]); y += row_item(x, y, w, i == 2 ? T("Normal") : l, NULL, i == 2 ? l : NULL, fabsf(speed - SPEEDS[i]) < 0.01f, 0, a_speed, i, 0); } }
+  if (kind == 6) {
+    for (int i = 0; i < 6; i++) { char l[16]; snprintf(l, sizeof l, "%g\xc3\x97", SPEEDS[i]); y += row_item(x, y, w, i == 2 ? T("Normal") : l, NULL, i == 2 ? l : NULL, fabsf(speed - SPEEDS[i]) < 0.01f, 0, a_speed, i, 0); }
+    { /* (v1.2.3 quick tools: Sleep timer, Instant replay, Scene bookmark, Night dimmer) */
+      int epEnd = 0, sm = player_sleep_status(&epEnd); char sl[48] = "";
+      if (epEnd) snprintf(sl, sizeof sl, "%s", T("End of episode"));
+      else if (sm > 0) { char mn[12]; snprintf(mn, sizeof mn, "%d", sm); snprintf(sl, sizeof sl, "%s", T1("Sleep in {n} min", "n", mn)); }
+      else snprintf(sl, sizeof sl, "%s", T("Off"));
+      int dm = atoi(store_get("oledDim", "0")); char dl[24];
+      if (dm > 0) snprintf(dl, sizeof dl, "%d%%", dm); else snprintf(dl, sizeof dl, "%s", T("Off"));
+      y += 14;
+      y += row_item(x, y, w, T("Sleep timer"), sl, NULL, sm > 0 || epEnd, 0, a_tool, 1, 0);
+      y += row_item(x, y, w, T("Instant replay (-10 s)"), NULL, NULL, 0, 0, a_tool, 2, 0);
+      y += row_item(x, y, w, T("Scene bookmark"), NULL, NULL, 0, 0, a_tool, 3, 0);
+      y += row_item(x, y, w, T("Night dimmer"), dl, NULL, dm > 0, 0, a_tool, 4, 0);
+    }
+  }
   else if (tk == 2 || tk == 5) { int n = player_src_count(), gi = -1, shown = 0; if (!n) { spinner(px + pw / 2, y + 60, 20); y += 120; }
     for (int i = 0; i < n; i++) { const char *nm, *tt; int on, open; int k = player_src_row(i, &nm, &tt, &on, &open);
       if (k == 5) { gi++; continue; } if (nsrcG && gi != srcF) continue; /* the chosen addon's tab */
@@ -762,6 +784,24 @@ void phone_player_draw(void) {
       float pull = ph < 0.55f ? sinf(ph / 0.55f * (float)M_PI * 0.5f) : 1 - (ph - 0.55f) / 0.45f; pull = pull * pull * (3 - 2 * pull);
       gfx_opacity_push(hintA.v); gfx_rrect(cx - 34, y + 2 + 12 * pull, 68, 7, 3.5f, BLACK_A(60)); gfx_rrect(cx - 34, y + 12 * pull, 68, 7, 3.5f, WHITE_A((int)(150 + 80 * (1 - pull))));
       text_draw(ht, cx + 1, y + 34 + 1, 22, 600, BLACK_A(90), 0.8f, 0, ALIGN_CENTER); text_draw(ht, cx, y + 34, 22, 600, WHITE_A(200), 0.8f, 0, ALIGN_CENTER); gfx_opacity_pop(); } }
+  { int epEnd = 0, sm = player_sleep_status(&epEnd); if ((sm > 0 || epEnd) && a > 0.01f) { /* (live sleep timer badge top-right) */
+      char sb[64]; if (epEnd) snprintf(sb, sizeof sb, "%s", T("Sleep timer: End of episode"));
+      else { char mn[12]; snprintf(mn, sizeof mn, "%d", sm); snprintf(sb, sizeof sb, "%s", T1("Sleep in {n} min", "n", mn)); }
+      float sw = text_width(sb, 22, 700, 0) + 32, sh = 42, sx = SB_W - 40 - sw, sy = TOPY + TOPR + 18;
+      gfx_opacity_push(a); pglass(sx, sy, sw, sh, sh / 2, BLACK_A(80), BLACK_A(130), 0, 0);
+      gfx_ring(sx, sy, sw, sh, sh / 2, 1.2f, WHITE_A(44));
+      text_draw(sb, sx + sw / 2, sy + sh / 2 - text_line_height(22) / 2.0f, 22, 700, WHITE_A(235), 0, 0, ALIGN_CENTER);
+      gfx_opacity_pop(); } }
+  /* (mobile QoL: 2x Hold-to-Speed-Boost while finger stays still on picture) */
+  if (G.on && !G.mode && !locked && !panel && !live_now() && player_live() && !player_paused() && holdDownAt > 0 && hypotf(G.x - G.x0, G.y - G.y0) < 24 && app_now() - holdDownAt > 0.45 && !holdBoost) {
+    holdBoost = 1; holdPrevSpeed = speed; speed = 2.0f; pplat_rate(2.0f); swallowUp = 1; pplat_haptic_k(HK_PICK, 0.7f);
+  }
+  if (holdBoost) {
+    const char *bl = "2\xc3\x97  \xe2\x96\xb6\xe2\x96\xb6"; float bw = text_width(bl, 28, 800, 0) + 48, bh = 54, bx = SB_W / 2 - bw / 2, by = 34;
+    pglass(bx, by, bw, bh, bh / 2, BLACK_A(115), BLACK_A(170), 0, 0); gfx_ring(bx, by, bw, bh, bh / 2, 1.5f, col_alpha(ACC2 | 0xff000000u, 0.7f));
+    text_draw(bl, SB_W / 2, by + bh / 2 - text_line_height(28) / 2.0f, 28, 800, WHITE_A(250), 0, 0, ALIGN_CENTER);
+  }
+  { int dim = atoi(store_get("oledDim", "0")); if (dim > 0 && player_live()) { if (dim > 60) dim = 60; gfx_rect(0, 0, SB_W, SB_H, BLACK_A((dim * 255) / 100)); } } /* (Night Mode / OLED dimmer) */
   /* (swiped away: the page under comes up through it: app.c draws it over the film as closeShade grows) */
 }
 int phone_player_tap(float x, float y) { (void)x; (void)y; return 0; }
@@ -824,6 +864,7 @@ int phone_player_finger(const SDL_Event *e) {
     if (posA.to > 0.5f) { G.on = 1; G.mode = 21; G.x0 = G.x = G.lx = x; G.y0 = G.y = G.ly = y; G.v0 = player_sub_pos(); posAt = app_now(); return 1; } /* the Position card open: a finger anywhere on the picture moves them */
     if (dlyR.w > 0 && dlyA.to > 0.5f && x >= dlyR.x && x < dlyR.x + dlyR.w && y >= dlyR.y && y < dlyR.y + dlyR.h + 20) { G.on = 1; G.mode = 9; G.x0 = G.x = G.lx = x; G.y0 = G.y = G.ly = y; dlyAt = app_now(); return 1; }
     if (locked) { lockHold = hypotf(x - LOCKX, y - TOPY) < TOPR + 30 && lockA.v > 0.5f ? app_now() : 0; if (!lockHold) lockShownAt = app_now(); if (lockHold) pplat_haptic(); } G.on = 1; G.x0 = G.x = G.lx = x; G.y0 = G.y = G.ly = y; G.t0 = G.lt = now; keep();
+    holdDownAt = (!locked && !panel && !ui_on() && !on_bar(x, y) && !live_now() && player_live()) ? app_now() : 0;
     if (!locked && on_bar(x, y) && can_seek()) { G.mode = 4; hold_for_seek(); double d = player_dur(); scrubT = (float)(d > 0 ? clampf((x - barX0()) / (barX1() - barX0()), 0, 1) * d : 0); }
     else if (!locked && in_panel(x, y) && TD.on != 3 && y < 20 + 120 && !(x > SB_W - 20 - 72 - 60)) { G.mode = 12; } /* the tray's title: taken any way once the finger moves (the x stays a tap) */
     else if (!locked && in_panel(x, y) && panel == 9 && chTabY > 0 && y >= chTabY && y < chTabY + 66) { G.mode = 31; tabV.drag = 1; tabV.vel = 0; downAt = app_now(); } /* the channels' pills: sideways */
@@ -859,7 +900,7 @@ int phone_player_finger(const SDL_Event *e) {
     else if (G.mode == 3) { float was = lvl; lvl = clampf(G.v0 - dy / (SB_H * 0.6f), 0, 2); /* past the top: the boost, on the same meter */
       if (lvl <= 1) { if (vBoost > 1) { vBoost = 1; video_set_volume(100, 0); sentVol = 100; } lvlDirty = 1; } else { if (was <= 1) { pplat_volume(1); pplat_haptic_k(HK_CLICK, 1); } vBoost = lvl; video_set_volume((int)(100 * lvl + 0.5f), 0); sentVol = (int)(100 * lvl + 0.5f); } }
     G.lx = x; G.ly = y; G.lt = now; return 1; }
-  if (e->type == SDL_FINGERUP) { G.on = 0; lockHold = 0; tween_to(&pressA, 0, 0.2f, EASE_CSS_EASE); if (swallowUp) { swallowUp = 0; G.mode = 0; return 1; } int moved = hypotf(x - G.x0, y - G.y0) > 24;
+  if (e->type == SDL_FINGERUP) { G.on = 0; lockHold = 0; holdDownAt = 0; if (holdBoost) { holdBoost = 0; speed = holdPrevSpeed; pplat_rate(speed); pplat_haptic_k(HK_TICK, 0.5f); } tween_to(&pressA, 0, 0.2f, EASE_CSS_EASE); if (swallowUp) { swallowUp = 0; G.mode = 0; return 1; } int moved = hypotf(x - G.x0, y - G.y0) > 24;
     if (G.mode == 10) { G.mode = 0; if (now - G.lt > 0.09) cV = 0; float proj = cF + cV * 0.22f; /* where the throw would carry it */
       if (proj > 0.5f && cF > 0.22f) { cMode = 3; /* (a real pull: half the way with its throw, a fifth of it by the finger; a quick brush down settles back) */ pplat_haptic_k(HK_CLICK, 0.6f); } else cMode = 2; return 1; } /* far enough: on its way out; else home on a spring */ /* far enough (or flung): it fades out and closes; else it comes back */ /* all the way (or flung): closed; else it settles back */
     if (G.mode == 8) { G.mode = 0; return 1; }

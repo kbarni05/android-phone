@@ -10,8 +10,8 @@
 
 /* the longest title id and video id kept (#81: an addon's 64-character event id lost its last character in 64 bytes,
    and its streams were asked for under the cut id); a video id is the title's and ":season:episode" after it */
-#define SB_ID 128
-#define SB_VID 160
+#define SB_ID 256
+#define SB_VID 256
 /* a catalog entry / library card */
 typedef struct {
   char id[SB_ID], type[16], name[256], poster[512], background[512], logo[512], description[1024], metaLine[96];

@@ -100,12 +100,12 @@ static float row_base(float y, const char *icon, uint32_t tint, const char *labe
 }
 static void nav_row(float y, const char *icon, uint32_t tint, const char *label, const char *sub, int page) { rres = 80; row_base(y, icon, tint, label, sub, RH); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100)); hit_act(gx, y, gw, RH, page_act, page, 0); }
 /* a switch: the key holds "true" / "false" */
-static const char *swKeys[16]; static int nsw;
+static const char *swKeys[32]; static int nsw;
 static void sw_act(int i, int b) { (void)b; const char *k = swKeys[i]; int def = strcmp(k, "nerdStats") != 0 && strcmp(k, "dlWifi") != 0 && strcmp(k, "seekPreviewsTorrent") != 0; /* (the ones off unless switched on) */ store_set(k, store_bool(k, def) ? "false" : "true"); if (!strcmp(k, "accent")) accent_apply(); if (!strcmp(k, "dlHdr")) store_set("dlQuality", "custom");
   if (!strcmp(k, "traktRows") || !strcmp(k, "traktMarks") || !strcmp(k, "traktCw")) board_invalidate(); } /* (Trakt's rows, marks and pauses come and go on Home) */
-static void sw_row(float y, const char *label, const char *sub, const char *key, int def) { rres = 124; row_base(y, NULL, 0, label, sub, RH); switch_draw(gx + gw - 26 - 82, y + RH / 2 - 23, store_bool(key, def)); if (nsw < 16) { swKeys[nsw] = key; hit_act(gx, y, gw, RH, sw_act, nsw, 0); nsw++; } }
+static void sw_row(float y, const char *label, const char *sub, const char *key, int def) { rres = 124; row_base(y, NULL, 0, label, sub, RH); switch_draw(gx + gw - 26 - 82, y + RH / 2 - 23, store_bool(key, def)); if (nsw < 32) { swKeys[nsw] = key; hit_act(gx, y, gw, RH, sw_act, nsw, 0); nsw++; } }
 /* a choice among options: a sheet */
-static const char *chKeys[16]; static const Opt *chOpts[16]; static int chN[16], nch;
+static const char *chKeys[32]; static const Opt *chOpts[32]; static int chN[32], nch;
 static double arPickAt; /* the Arabic font being picked (its list up, or just picked): the preview's line in Arabic */
 static void ch_pick(int i) { if (i < 0 || i >= S.pickN) return; store_set(chKeys[S.pickKey], S.pickOpts[i].v); if (!strcmp(chKeys[S.pickKey], "p2pTcpOnly")) { extern void p2p_connections_changed(void); p2p_connections_changed(); } if (!strcmp(chKeys[S.pickKey], "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(S.pickOpts[i].v, "orig") ? "true" : "false"); /* (kept for older TVs and builds) */ if (!strcmp(chKeys[S.pickKey], "subsFontAr")) arPickAt = app_now(); if (!strcmp(chKeys[S.pickKey], "dlMaxRes") || !strcmp(chKeys[S.pickKey], "dlRate")) store_set("dlQuality", "custom"); /* (a choice of its own: the profile is theirs) */ if (!strcmp(chKeys[S.pickKey], "accent")) accent_apply(); }
 #define AR_SAMPLE "\xd9\x85\xd8\xb1\xd8\xad\xd8\xa8\xd8\xa7" /* (the Arabic fonts' sample, the same word everywhere: مرحبا) */
@@ -123,7 +123,7 @@ static void ch_row(float y, const char *label, const char *sub, const char *key,
   char lb2[120]; if (!strcmp(key, "subsFontAr")) { snprintf(lb2, sizeof lb2, "%s  " AR_SAMPLE, lb); lb = lb2; } /* (a font's value in itself; an Arabic one with a word in it) */
   float vw = value_room(lb, font_wt(key, cur, 600)); row_base(y, NULL, 0, label, sub, RH);
   text_draw(lb, gx + gw - 26 - 32 - 8, y + RH / 2 - text_line_height(vpx) / 2.0f, vpx, font_wt(key, cur, 600), ACC2, 0, vw + 1, ALIGN_END); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100));
-  if (nch < 16) { chKeys[nch] = key; chOpts[nch] = o; chN[nch] = n; hit_act(gx, y, gw, RH, ch_act, nch, 0); nch++; } }
+  if (nch < 32) { chKeys[nch] = key; chOpts[nch] = o; chN[nch] = n; hit_act(gx, y, gw, RH, ch_act, nch, 0); nch++; } }
 /* the audio language, in Playback: Original (each film's own track, as it starts) first and by default, a brief line under
    it; else a language, picked by itself when a film has it (as the TVs, main b16ba972: the old Auto audio track switch
    folded in, off was Original) */
@@ -625,11 +625,38 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       grp(y, 2); /* their own pages, inside Playback */
       nav_row(y, "st_subs", TINT_BLUE, T("Subtitles"), NULL, P_SUBS); y += RH;
       aud_row(y); y = grp_end(); /* (the audio language itself, no page of its own) */
-      { static const Opt TC[] = { { "auto", "Automatic" }, { "tcp", "TCP only" } }; grp(y, 1); ch_row(y, T("Torrent connections"), NULL, "p2pTcpOnly", TC, N(TC), "auto"); y = grp_end(); } /* (TCP only: torrents on some mobile 4G / 5G routers) */
+      { static const Opt TC[] = { { "auto", "Automatic" }, { "tcp", "TCP only" } };
+        static const Opt SLPO[] = { { "0", "Off" }, { "15", "15 min" }, { "30", "30 min" }, { "60", "60 min" }, { "90", "90 min" }, { "ep", "End of episode" } };
+        static const Opt WPO[] = { { "80", "80%" }, { "85", "85%" }, { "90", "90%" }, { "95", "95%" } };
+        static const Opt NCO[] = { { "3", "3 s" }, { "5", "5 s" }, { "10", "10 s" }, { "15", "15 s" }, { "0", "Manual only" } };
+        static const Opt BLO[] = { { "0", "Off" }, { "2", "2 episodes" }, { "3", "3 episodes" }, { "5", "5 episodes" } };
+        static const Opt DMO[] = { { "0", "Off" }, { "15", "15%" }, { "30", "30%" }, { "45", "45%" } };
+        static const Opt ATO[] = { { "10", "10s" }, { "15", "15s" }, { "20", "20s" }, { "30", "30s" }, { "45", "45s" }, { "60", "60s" } };
+        static const Opt UPO[] = { { "14", "14 days" }, { "30", "30 days" }, { "60", "60 days" }, { "90", "90 days" } };
+        grp(y, 9);
+        ch_row(y, T("Sleep timer"), NULL, "sleepTimer", SLPO, N(SLPO), "0"); y += RH;
+        ch_row(y, T("Mark watched at"), NULL, "watchedPct", WPO, N(WPO), "90"); y += RH;
+        ch_row(y, T("Next episode countdown"), NULL, "nextCountdown", NCO, N(NCO), "10"); y += RH;
+        ch_row(y, T("Binge-watch limit"), NULL, "bingeLimit", BLO, N(BLO), "0"); y += RH;
+        ch_row(y, T("Night dimmer"), NULL, "oledDim", DMO, N(DMO), "0"); y += RH;
+        ch_row(y, T("Addon timeout"), NULL, "addonTimeout", ATO, N(ATO), "60"); y += RH;
+        ch_row(y, T("Upcoming episodes calendar"), NULL, "upcomingDays", UPO, N(UPO), "30"); y += RH;
+        sw_row(y, T("Hide adult content"), NULL, "hideAdult", 1); y += RH;
+        ch_row(y, T("Torrent connections"), NULL, "p2pTcpOnly", TC, N(TC), "auto"); y = grp_end(); }
       break; }
-    case P_SUBS: title = T("Subtitles"); y = sub_preview(y); grp(y, 11);
+    case P_SUBS: title = T("Subtitles"); y = sub_preview(y); grp(y, 16);
       ch_row(y, T("Default subtitles"), NULL, "subsLang", LANGS, N(LANGS), ""); y += RH;
       { static const Opt SM[] = { { "all", "All subtitles" }, { "forced", "Forced only" } }; ch_row(y, T("Subtitle preference"), NULL, "subsMode", SM, N(SM), "all"); y += RH; } /* (PR #50, from LG: a forced track only, the lines in another language and the signs) */
+      { static const Opt SF[] = { { "all", "All" }, { "def", "Default language only" }, { "def+eng", "Default + English" }, { "eng", "English" }, { "eng,fre,gre", "English, French, Greek" }, { "eng,spa", "English, Spanish" }, { "eng,ara", "English, Arabic" }, { "eng,heb", "English, Hebrew" }, { "eng,ger", "English, German" }, { "eng,ita", "English, Italian" }, { "eng,por", "English, Portuguese" }, { "eng,tur", "English, Turkish" }, { "eng,dut", "English, Dutch" }, { "eng,pol", "English, Polish" }, { "eng,rum", "English, Romanian" }, { "eng,rus", "English, Russian" } };
+        ch_row(y, T("Subtitles shown"), NULL, "subsTrayFilter", SF, N(SF), "all"); y += RH; }
+      { static const Opt SA[] = { { "auto", "Auto" }, { "center", "Center" }, { "left", "Left" }, { "right", "Right" } };
+        ch_row(y, T("Subtitle alignment"), NULL, "subsAlign", SA, N(SA), "auto"); y += RH; }
+      { static const Opt OWO[] = { { "1", "1 px" }, { "2", "2 px" }, { "3", "3 px" }, { "4", "4 px" } };
+        ch_row(y, T("Subtitle outline thickness"), NULL, "subsOutlineW", OWO, N(OWO), "2"); y += RH; }
+      { static const Opt SHO[] = { { "off", "Off" }, { "soft", "Soft" }, { "strong", "Strong" } };
+        ch_row(y, T("Subtitle drop shadow"), NULL, "subsShadow", SHO, N(SHO), "off"); y += RH; }
+      { static const Opt DSO[] = { { "0.1", "0.1 s" }, { "0.25", "0.25 s" }, { "0.5", "0.5 s" }, { "1.0", "1.0 s" } };
+        ch_row(y, T("Subtitle delay step"), NULL, "subDelayStep", DSO, N(DSO), "0.25"); y += RH; }
       ch_row(y, T("Size"), NULL, "subtitleSize", SIZES, N(SIZES), "2"); y += RH;
       { static Opt FL[SUBF_N], FA[SUBF_N]; static const char *const NV[SUBF_N] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }; /* the subtitle fonts (Latin, Arabic): ten each and the default */
         for (int i = 0; i < SUBF_N; i++) { FL[i].v = FA[i].v = NV[i]; FL[i].lb = i ? SUBF_LAT[i] : T("Default"); FA[i].lb = i ? SUBF_AR[i] : T("Default"); }
@@ -699,10 +726,14 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       /* the app: its mark and version */
       { float cx = SB_W / 2; gfx_rrect_v(cx - 56, y, 112, 112, 56, RGB(0x6a, 0x45, 0xe0), RGB(0x2f, 0x1a, 0x9e)); icon_draw("o_play", cx - 40, y + 14, 84, WHITE_A(255));
         text_draw("Stremio Origin", cx, y + 132, F_H2, 800, TXT, -0.3f, 0, ALIGN_CENTER); text_draw(T1("Version {v}", "v", update_current()), cx, y + 180, F_SMALL, 600, TXT3, 0, 0, ALIGN_CENTER); y += 240; }
-      int cr = crashrep_available(), nr = 2 + (av ? 1 : 0) + (update_note_count() || 1 ? 1 : 0) + cr; grp(y, nr);
+      int cr = crashrep_available(), nr = 3 + (av ? 1 : 0) + (update_note_count() || 1 ? 1 : 0) + cr; grp(y, nr);
       if (av) { act_row(y, "st_update", TINT_GREEN, st == UPD_INSTALLING ? T1("Installing version {v}…", "v", av) : T1("Install version {v}", "v", av), update_msg()[0] ? update_msg() : T("Downloads, checks and installs it; the app opens again by itself"), install_act, 0); y += RH; }
       act_row(y, "st_update", TINT_BLUE, T("Check for updates"), st == UPD_CHECKING ? T("Checking for updates…") : st == UPD_ERROR ? T("Could not check for updates") : av ? T1("Version {v} is available", "v", av) : st == UPD_NONE ? T("You have the latest version") : "", check_act, 0); y += RH;
       act_row(y, "st_new", TINT_PURPLE, T("What\xe2\x80\x99s new"), T1("Version {v}", "v", update_current()), news_act, 0); y += RH;
+      { int mov = 0, ser = 0; double hrs = 0; cJSON *lib = store_node("lib"); const cJSON *it;
+        if (cJSON_IsObject(lib)) cJSON_ArrayForEach(it, lib) { if (js_bool(it, "removed", 0)) continue; const char *ty = js_str(it, "type", ""); if (!strcmp(ty, "movie")) mov++; else if (!strcmp(ty, "series")) ser++; const cJSON *st2 = js_obj(it, "state"); double ow = js_num(st2, "overallTimeWatched", 0); if (ow <= 0) ow = js_num(st2, "timeWatched", 0); if (ow > 0) hrs += ow / 3600000.0; }
+        static char wsDs[160]; snprintf(wsDs, sizeof wsDs, "%d %s  \xc2\xb7  %d %s  \xc2\xb7  %.0f h", mov, T("Movies"), ser, T("Series"), hrs);
+        rowSubOk = 1; act_row(y, "st_about", TINT_TEAL, T("Watch stats"), wsDs, NULL, 0); y += RH; }
       act_row(y, "st_logs", TINT_GREY, T("Share logs"), S.code[0] ? T1("Code {c}: give it with what happened", "c", S.code) : T("Share the code and describe the issue"), logs_act, 0); if (cr) { y += RH; sw_row(y, T("Send crash and device reports"), NULL, "crashReports", 1); } y = grp_end(); /* (one switch, on unless switched off: crash reports and the device reports, the owner, 2026-12-01) */ /* (a build that can send them: only after a crash, sealed, kept 30 days) */
       { /* the fine print, in short points: what it is, what it is not, TMDB's credit (their logo and their words) */
         static const char *PTS[] = { "Unofficial client for Stremio addons. Stremio is a trademark of its owner; this app is not affiliated with it.",

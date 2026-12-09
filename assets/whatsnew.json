@@ -1,35 +1,25 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.3",
   "items": [
     {
-      "icon": "wn_people",
-      "title": "Profiles",
-      "text": "Who's watching? Each person has their own library, Continue Watching and Trakt."
+      "icon": "set_lang",
+      "title": "Complete translations",
+      "text": "Every new setting, subtitle option and player tool is translated in all 27 languages."
     },
     {
-      "icon": "pf_edit",
-      "title": "Home Studio",
-      "text": "Three layouts, your colours, trailers and the rows you want, seen on Home as you choose."
+      "icon": "set_play",
+      "title": "2× Hold-to-Speed, Sleep Timer & Night Dimmer",
+      "text": "Long-press the video for instant 2× speed, plus Sleep timer, Instant replay, Scene bookmarks and OLED Night dimmer inside the Speed & Tools panel."
     },
     {
-      "icon": "ps_picture",
-      "title": "Player Studio",
-      "text": "Subtitles, seek bar, picture size and skips, tried out on a film."
+      "icon": "ps_subs",
+      "title": "Subtitle tray filter, RTL & fine delay step",
+      "text": "Filter subtitles to chosen languages, auto-align RTL tracks, pick outline thickness/drop shadow, and configure your delay step."
     },
     {
-      "icon": "wn_av",
-      "title": "Play from Home",
-      "text": "OK on a poster plays the best stream at once; hold OK for its page."
-    },
-    {
-      "icon": "g_phone",
-      "title": "Play a link",
-      "text": "Paste a video link in Search or on your phone, and it plays on the TV."
-    },
-    {
-      "icon": "g_bug",
-      "title": "Share logs",
-      "text": "Sent in one click from Settings › About, with a note if you like."
+      "icon": "st_about",
+      "title": "Continue Watching fixes, Adult filter & Watch stats",
+      "text": "Fixed movies missing from Continue Watching, added Hide adult content, configurable Mark watched %, Binge-watch limit, and Watch stats in Settings › About."
     },
     "And much more."
   ],
@@ -37,6 +27,6 @@
     "title": "Thank you",
     "message": "Thank you!",
     "url": "https://ko-fi.com/simussu",
-    "github": "https://github.com/stremio-origin/webos"
+    "github": "https://github.com/stremio-origin/android-phone"
   }
 }

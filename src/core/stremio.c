@@ -353,8 +353,15 @@ static void on_cat_job(int st, const unsigned char *b, size_t n, void *ud);
    except where the list is about now (#81: live sports' times and ids went stale): an events or sport catalog, or an
    addon saying its list ages within the hour (cacheMaxAge; 0: never kept as current), whose fresh answer always
    shows. Longer ages (Cinemeta says 4 h) keep the 12 h rule */
+static int adult_skip(const cJSON *ad, const cJSON *cat) { /* (#137: hide adult-flagged addons/catalogs when hideAdult is enabled) */
+  if (!strcmp(store_get("hideAdult", "true"), "false")) return 0;
+  const cJSON *m = ad ? js_obj(ad, "manifest") : NULL;
+  if (m && js_bool(js_obj(m, "behaviorHints"), "adult", 0)) return 1;
+  if (cat && js_bool(js_obj(cat, "behaviorHints"), "adult", 0)) return 1;
+  return 0;
+}
 static int cat_kept_fresh(const char *key, const cJSON *j, const char *type) {
-  static const char *const LIVE[] = { "events", "event", "sport", "sports", "live" }; /* (TV channels: their own once-a-launch recheck, live.c) */
+  static const char *const LIVE[] = { "events", "event", "sport", "sports", "live", "tv", "channel" }; /* (#94: never serve stale live/tv catalogs) */
   for (unsigned i = 0; i < sizeof LIVE / sizeof *LIVE; i++) if (type && !strcmp(type, LIVE[i])) return 0;
   AddonCache h; addon_cache_hints(j, &h); char cp[1200]; if (h.maxAge == 0) return 0;
   return cache_file(key, h.maxAge > 0 && h.maxAge < 3600 ? h.maxAge : 43200, cp, sizeof cp); }
@@ -460,8 +467,8 @@ void sb_catalog_page(const CatalogDef *d, int skip, void (*cb)(ItemList *, int, 
 /* every catalog that takes a search (and needs nothing else), in addon order */
 int sb_search_defs(const char *q, CatalogDef *out, int max) {
   int n = 0; cJSON *a = sb_addons(); const cJSON *ad; static const char *const SN[1] = { "search" }; /* (no list at all, signed out: the fallback below) */
-  if (a) cJSON_ArrayForEach(ad, a) { if (!sb_addon_on(ad)) continue; const cJSON *cats = js_arr(js_obj(ad, "manifest"), "catalogs"), *cat; char base[SB_ADDON_BASE], aq[SB_ADDON_Q]; addon_base(ad, base, sizeof base); addon_query(ad, aq, sizeof aq);
-    if (cats) cJSON_ArrayForEach(cat, cats) { const char *ctype = js_str(cat, "type", NULL), *cid = js_str(cat, "id", NULL);
+  if (a) cJSON_ArrayForEach(ad, a) { if (!sb_addon_on(ad) || adult_skip(ad, NULL)) continue; const cJSON *cats = js_arr(js_obj(ad, "manifest"), "catalogs"), *cat; char base[SB_ADDON_BASE], aq[SB_ADDON_Q]; addon_base(ad, base, sizeof base); addon_query(ad, aq, sizeof aq);
+    if (cats) cJSON_ArrayForEach(cat, cats) { if (adult_skip(NULL, cat)) continue; const char *ctype = js_str(cat, "type", NULL), *cid = js_str(cat, "id", NULL);
       if (!ctype || !cid || !addon_cat_accepts(cat, SN, 1) || n >= max) continue;
       char path[SB_ADDON_REQ], te[96], ie[300], ex[300] = ""; addon_urlenc(ctype, te, sizeof te); addon_urlenc(cid, ie, sizeof ie); snprintf(path, sizeof path, "%s/catalog/%s/%s", base, te, ie);
       addon_extra_add(ex, sizeof ex, "search", q); def_set(&out[n], js_str(cat, "name", ""), ctype, path, ex, 0, ""); def_q(&out[n], aq); n++; } }
@@ -521,10 +528,11 @@ void sb_fmt_runtime(int mn, char *out, size_t cap) {
 
 /* ---- metadata cache ------------------------------------------------------------------------ */
 typedef struct { char key[SB_ID + 32]; cJSON *meta; unsigned use, gen; } MetaEnt; /* gen: the addons' setup it came under */
-static MetaEnt metaMem[40]; static unsigned metaUse, metaVer = 1; /* metaVer: bumps whenever an entry comes or goes */
-static int meta_slot(const char *type, const char *id) { char k[SB_ID + 32]; snprintf(k, sizeof k, "%s_%s", type, id); unsigned g = addon_gen(); for (int i = 0; i < 40; i++) if (metaMem[i].meta && metaMem[i].gen == g && !strcmp(metaMem[i].key, k)) { metaMem[i].use = ++metaUse; return i; } return -1; }
+#define META_CAP 200 /* (#145: large enough for big libraries' watched checks) */
+static MetaEnt metaMem[META_CAP]; static unsigned metaUse, metaVer = 1; /* metaVer: bumps whenever an entry comes or goes */
+static int meta_slot(const char *type, const char *id) { char k[SB_ID + 32]; snprintf(k, sizeof k, "%s_%s", type, id); unsigned g = addon_gen(); for (int i = 0; i < META_CAP; i++) if (metaMem[i].meta && metaMem[i].gen == g && !strcmp(metaMem[i].key, k)) { metaMem[i].use = ++metaUse; return i; } return -1; }
 cJSON *sb_meta_cached(const char *type, const char *id) { int i = meta_slot(type, id); return i >= 0 ? metaMem[i].meta : NULL; }
-static void meta_put(const char *k, cJSON *m) { metaVer++; int slot = 0; unsigned old = 0xffffffffu; for (int i = 0; i < 40; i++) { if (!metaMem[i].meta) { slot = i; break; } if (metaMem[i].use < old) { old = metaMem[i].use; slot = i; } }
+static void meta_put(const char *k, cJSON *m) { metaVer++; int slot = 0; unsigned old = 0xffffffffu; for (int i = 0; i < META_CAP; i++) { if (!metaMem[i].meta) { slot = i; break; } if (metaMem[i].use < old) { old = metaMem[i].use; slot = i; } }
   if (metaMem[slot].meta) cJSON_Delete(metaMem[slot].meta); copy_str(metaMem[slot].key, sizeof metaMem[slot].key, k); metaMem[slot].meta = m; metaMem[slot].use = ++metaUse; metaMem[slot].gen = addon_gen(); }
 /* a title page's disk copy: under the addons' setup too */
 static void meta_ck(char *out, size_t cap, const char *key) { snprintf(out, cap, "meta%08x:%s", addon_gen(), key); }
@@ -755,6 +763,7 @@ void lib_set_progress(const char *id, const Item *it, const char *vid, double to
   int push = force || strcmp(progId, id) || SDL_GetTicks() - progPushT >= 60000;
   if (push) { copy_str(progId, sizeof progId, id); progPushT = SDL_GetTicks(); }
   lib_store(l, push);
+  if (push && to > 0) store_flush(); /* (#166: ensure Continue Watching progress is flushed on pause/exit) */
 }
 
 /* the watched bitfield (stremio-core's format): "<anchor video id>:<anchor index+1>:<base64(zlib(bits))>" */
@@ -1168,7 +1177,7 @@ static void on_cached_streams(int st, const unsigned char *b, size_t n, void *ud
 /* a title's own video streams (meta.videos[].streams): they replace the addons' for that video, as the official apps do */
 static const cJSON *video_streams(const char *type, const char *vid) {
   unsigned g = addon_gen();
-  for (int i = 0; i < 40; i++) { const cJSON *m = metaMem[i].meta; if (!m || metaMem[i].gen != g || strncmp(metaMem[i].key, type, strlen(type)) || metaMem[i].key[strlen(type)] != '_') continue;
+  for (int i = 0; i < META_CAP; i++) { const cJSON *m = metaMem[i].meta; if (!m || metaMem[i].gen != g || strncmp(metaMem[i].key, type, strlen(type)) || metaMem[i].key[strlen(type)] != '_') continue;
     const cJSON *v; cJSON_ArrayForEach(v, js_arr(m, "videos")) if (!strcmp(js_str(v, "id", ""), vid)) { const cJSON *ss = js_arr(v, "streams"); if (ss && cJSON_GetArraySize(ss)) return ss; } }
   return NULL;
 }
@@ -1200,7 +1209,7 @@ static unsigned streams_req(const char *type, const char *vid, int only, StreamP
     r->pending++; if (!r->keep && kept_get(vid, p->idx)) { net_file("", on_kept_streams, p); continue; } /* (just asked by the check: its answer, on the next frame) */
     copy_str(p->url, sizeof p->url, url); const cJSON *hit = r->keep ? NULL : sc_get(url);
     if (hit) { p->cached = cJSON_Duplicate(hit, 1); net_file("", on_cached_streams, p); } /* (answered on the next frame) */
-    else net_get_timeout(url, 60000, on_streams, p); } /* slow debrid addons and on-demand scrapers can take 20-50 s: the official apps wait as long */
+    else { int toSec = atoi(store_get("addonTimeout", "60")); if (toSec < 10) toSec = 10; else if (toSec > 60) toSec = 60; net_get_timeout(url, toSec * 1000, on_streams, p); } } /* (#13: configurable addon timeout) */
   r->count = r->pending; if (!r->pending) { done(0, ud); free(r); return 0; }
   if (ans) ans(r->pending, r->count, ud); /* (how many were asked, at once: a wait can say how many are left from its start) */
   return r->tok;
