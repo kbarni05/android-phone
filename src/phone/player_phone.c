@@ -201,17 +201,32 @@ static int rowVwt; /* the next row's value weight (a font row's: its value in th
 static float row_item(float x, float y, float w, const char *lb, const char *sub, const char *vl, int on, int spin, PFn fn, int a, int b) {
   int shown = rowShown; rowShown = -1; int vwt = rowVwt ? rowVwt : 700; rowVwt = 0; int lit = shown >= 0 ? shown : on; const char *tag = rowTag && *rowTag ? rowTag : NULL; rowTag = NULL;
   int nl = sub && *sub ? text_wrap_count(sub, w - 130, 2, 26, 500, 0) : 0; float h = 92 + nl * 32; if (y + h < 0 || y > SB_H) return h + 10;
-  float pk = ppress(x, y, w, h); gfx_rrect(x, y, w, h, 18, lit ? col_alpha(ACC, 0.26f) : WHITE_A(pk > 0 ? (int)(14 + 20 * pk) : 8));
-  float vw = vl && *vl ? text_width(vl, 28, vwt, 0) : 0, room = 150 + vw + (on && vw > 0 ? 56 : 0);
+  float pk = ppress(x, y, w, h);
+  gfx_rrect(x, y, w, h, 20, lit ? col_alpha(ACC, 0.24f) : WHITE_A(pk > 0 ? (int)(16 + 20 * pk) : 10));
+  if (lit) gfx_rrect_v(x, y, w, h, 20, WHITE_A(16), WHITE_A(0));
+  gfx_ring(x, y, w, h, 20, lit ? 1.5f : 1, lit ? col_alpha(ACC2, 0.65f) : WHITE_A(pk > 0 ? 44 : 22));
+  float vw = vl && *vl ? text_width(vl, 26, vwt, 0) : 0, vpw = vw > 0 ? vw + 26 : 0;
+  float room = 156 + vpw + (on && vpw > 0 ? 58 : 0);
   if (vw > 0) { float lbw = text_width(lb, 34, lit ? 800 : 600, 0); /* (a narrow tray: the name whole, the value shortened, never the name gone to "..."; room kept for a tick or a spinner beside the value) */
-    if (lbw > w - room) { float ex = spin ? 56 : on ? 80 : 0, avail = w - 84 - ex; if (lbw + vw > avail) { float vmax = fmaxf(avail - lbw, avail * 0.4f); if (vmax < vw) vw = vmax; } room = 84 + vw + ex; } }
-  float tgw = tag ? text_width(tag, 20, 800, 0.4f) + 22 : 0; /* (the format's pill after the name, the name shortened for it, never the pill) */
-  text_draw(lb, x + 30, y + 24, 34, lit ? 800 : 600, WHITE_A(lit ? 255 : 230), 0, w - room - (tag ? tgw + 12 : 0), ALIGN_START);
-  if (tag) { float lw = fminf(text_width(lb, 34, lit ? 800 : 600, 0), w - room - tgw - 12), tx = x + 30 + lw + 12, th = 32, ty = y + 24 + text_line_height(34) / 2.0f - th / 2;
-    gfx_rrect(tx, ty, tgw, th, 9, WHITE_A(lit ? 34 : 20)); gfx_ring(tx, ty, tgw, th, 9, 1, WHITE_A(lit ? 70 : 44)); text_draw(tag, tx + tgw / 2, ty + th / 2 - text_line_height(20) / 2.0f, 20, 800, WHITE_A(lit ? 250 : 200), 0.4f, 0, ALIGN_CENTER); }
-  if (nl) text_draw_wrapped(sub, x + 30, y + 70, w - 130, 2, 26, 500, WHITE_A(150), 0, ALIGN_START, 32);
-  if (vl && *vl) text_draw(vl, x + w - 30, y + h / 2 - text_line_height(28) / 2.0f, 28, vwt, ACC2, 0, vw + 1, ALIGN_END);
-  if (spin) spinner(x + w - 52 - (vw > 0 ? vw + 20 : 0), y + h / 2, 16); else if (on) icon_draw("ph_check", x + w - 70 - (vw > 0 ? vw + 16 : 0), y + h / 2 - 24, 48, ACC2); /* (beside its count, never on it) */
+    if (lbw > w - room) { float ex = spin ? 56 : on ? 82 : 0, avail = w - 92 - ex; if (lbw + vpw > avail) { float vmax = fmaxf(avail - lbw, avail * 0.4f); if (vmax < vpw) { vpw = vmax; vw = fmaxf(vpw - 26, 20); } } room = 92 + vpw + ex; } }
+  float tgw = tag ? text_width(tag, 20, 800, 0.4f) + 24 : 0; /* (the format's pill after the name, the name shortened for it, never the pill) */
+  text_draw(lb, x + 28, y + 24, 34, lit ? 800 : 600, WHITE_A(lit ? 255 : 235), 0, w - room - (tag ? tgw + 12 : 0), ALIGN_START);
+  if (tag) { float lw = fminf(text_width(lb, 34, lit ? 800 : 600, 0), w - room - tgw - 12), tx = x + 28 + lw + 12, th = 32, ty = y + 24 + text_line_height(34) / 2.0f - th / 2;
+    gfx_rrect(tx, ty, tgw, th, th / 2, lit ? col_alpha(ACC, 0.30f) : WHITE_A(16)); gfx_ring(tx, ty, tgw, th, th / 2, 1.2f, lit ? col_alpha(ACC2, 0.80f) : WHITE_A(48)); text_draw(tag, tx + tgw / 2, ty + th / 2 - text_line_height(20) / 2.0f, 20, 800, lit ? ACC2 : WHITE_A(215), 0.4f, 0, ALIGN_CENTER); }
+  if (nl) text_draw_wrapped(sub, x + 28, y + 70, w - 130, 2, 26, 500, WHITE_A(lit ? 185 : 150), 0, ALIGN_START, 32);
+  if (vl && *vl) {
+    float vph = 40, vpx = x + w - 24 - vpw, vpy = y + h / 2 - vph / 2;
+    gfx_rrect(vpx, vpy, vpw, vph, vph / 2, lit ? col_alpha(ACC, 0.30f) : WHITE_A(14));
+    gfx_ring(vpx, vpy, vpw, vph, vph / 2, 1, lit ? col_alpha(ACC2, 0.55f) : WHITE_A(28));
+    text_draw(vl, vpx + vpw / 2, y + h / 2 - text_line_height(26) / 2.0f, 26, vwt, ACC2, 0, vw + 2, ALIGN_CENTER);
+  }
+  if (spin) spinner(x + w - 48 - (vpw > 0 ? vpw + 16 : 0), y + h / 2, 16);
+  else if (on) {
+    float cx = x + w - 46 - (vpw > 0 ? vpw + 16 : 0), cy = y + h / 2;
+    gfx_circle(cx, cy, 20, ACC);
+    gfx_ring(cx - 20, cy - 20, 40, 40, 20, 1, WHITE_A(75));
+    icon_draw("ph_check", cx - 15, cy - 15, 30, ACC_FG);
+  } /* (beside its value pill, never on it) */
   if (fn) phit(x, y, w, h, fn, a, b); return h + 10;
 }
 /* the subtitles' delay, stepped by taps: earlier on the left, later on the right, the value between */
@@ -290,7 +305,7 @@ static float style_row(float x, float y, float w, const char *key, const char *l
   int kind = !strcmp(key, "size") ? 0 : !strcmp(key, "color") ? 1 : !strcmp(key, "bright") ? 3 : 2, n = kind == 3 ? 4 : kind ? 3 : 7; float h = 96; if (y + h < 0 || y > SB_H) return h + 8;
   const char *cur = kind == 0 ? store_get("subtitleSize", "2") : kind == 1 ? store_get("subsColor", "#ffffff") : kind == 3 ? store_get("subsBright", "100") : store_get("subsBgStyle", "0");
   uint32_t tc = 0xff000000u | (uint32_t)strtoul(store_get("subsColor", "#ffffff") + 1, NULL, 16);
-  gfx_rrect(x, y, w, h, 18, WHITE_A(8)); float lw = w * 0.36f; { float fp = ph_fit_px(lb, 28, 600, 0, lw - 34); text_draw(lb, x + 26, y + h / 2 - text_line_height((int)fp) / 2.0f, (int)fp, 600, WHITE_A(230), 0, lw - 30, ALIGN_START); } /* (a long name in some languages: a little smaller, never cut) */
+  gfx_rrect(x, y, w, h, 20, WHITE_A(10)); gfx_ring(x, y, w, h, 20, 1, WHITE_A(22)); float lw = w * 0.36f; { float fp = ph_fit_px(lb, 28, 600, 0, lw - 34); text_draw(lb, x + 26, y + h / 2 - text_line_height((int)fp) / 2.0f, (int)fp, 600, WHITE_A(235), 0, lw - 30, ALIGN_START); } /* (a long name in some languages: a little smaller, never cut) */
   float ax = x + lw, aw = w - lw - 10, cw = aw / n, cy = y + h / 2;
   for (int i = 0; i < n; i++) { float cx = ax + cw * i + cw / 2; const char *v = kind == 0 ? ST_SZ[i] : kind == 1 ? ST_COL[i] : kind == 3 ? ST_BR[i] : ST_BG[i]; int on = kind == 1 ? !strcasecmp(cur, v) : !strcmp(cur, v); float pk = ppress(cx - cw / 2, y, cw, h);
     if (kind == 0) { int px = 16 + i * 4; float rr = fminf(cw / 2 - 2, 28); if (on) gfx_circle(cx, cy, rr, col_alpha(ACC, 0.4f)); text_draw("A", cx, cy - text_line_height(px) / 2.0f, px, 800, on ? WHITE_A(255) : WHITE_A(pk > 0 ? 230 : 160), 0, 0, ALIGN_CENTER); }
@@ -313,17 +328,33 @@ static int fontOpen; /* 1 the Latin list open, 2 the Arabic one */
 static void a_fontopen(int kind, int b) { (void)b; fontOpen = fontOpen == kind ? 0 : kind; pplat_haptic_k(HK_TICK, 0.6f); keep(); }
 static void a_font(int kind, int i) { char v[8]; snprintf(v, sizeof v, "%d", i); store_set(kind == 2 ? "subsFontAr" : "subsFont", v); styleAt = app_now(); pplat_haptic_k(HK_PICK, 0.8f); keep(); player_tray_refresh_subs(); }
 static float font_list(float x, float y, float w, int kind) { int cur = kind == 2 ? subfont_ar() : subfont_lat(); float h = 64, y0 = y;
-  for (int i = 0; i < SUBF_N; i++) { if (y + h > 0 && y < SB_H) { float pk = ppress(x, y, w, h); int on = i == cur; gfx_rrect(x + 24, y + 2, w - 24, h - 4, 14, on ? col_alpha(ACC, 0.22f) : WHITE_A(pk > 0 ? (int)(14 + 20 * pk) : 5));
+  for (int i = 0; i < SUBF_N; i++) { if (y + h > 0 && y < SB_H) { float pk = ppress(x, y, w, h); int on = i == cur;
+      gfx_rrect(x + 24, y + 2, w - 24, h - 4, 16, on ? col_alpha(ACC, 0.24f) : WHITE_A(pk > 0 ? (int)(16 + 20 * pk) : 7));
+      gfx_ring(x + 24, y + 2, w - 24, h - 4, 16, on ? 1.2f : 1, on ? col_alpha(ACC2, 0.60f) : WHITE_A(18));
       const char *nm = i ? (kind == 2 ? SUBF_AR[i] : SUBF_LAT[i]) : T("Default"); int wt = kind == 2 ? text_sub_weight(600, 0, i) : text_sub_weight(600, i, 0);
       text_draw(nm, x + 48, y + h / 2 - text_line_height(26) / 2.0f, 26, wt, WHITE_A(on ? 255 : 220), 0, w * 0.55f, ALIGN_START);
       if (kind == 2) text_draw("\xd9\x85\xd8\xb1\xd8\xad\xd8\xa8\xd8\xa7", x + w - (on ? 80 : 30), y + h / 2 - text_line_height(28) / 2.0f, 28, wt, WHITE_A(200), 0, 0, ALIGN_END); /* (a word in it) */
-      if (on) icon_draw("ph_check", x + w - 60, y + h / 2 - 20, 40, ACC2);
+      if (on) { float cx = x + w - 40, cy = y + h / 2; gfx_circle(cx, cy, 16, ACC); icon_draw("ph_check", cx - 12, cy - 12, 24, ACC_FG); }
       phit(x, y, w, h, a_font, kind, i); }
     y += h; }
   return y - y0 + 8; }
 /* one of the tray's columns, from y down: its title, then its rows; returns where it ends */
 static float col_draw(int c, float x, float y, float w, float lt) {
-  if (c >= 0) { const char *ct = player_tray_coltitle(c); if (ct[0]) { y += 12; text_draw(ct, x + 8, y + 12, 28, 800, ACC2, 0.5f, w - 120, ALIGN_START); const char *cv = player_tray_colvalue(c); if (cv[0]) text_draw(cv, x + w - 12, y + 12, 28, 700, ACC2, 0, 0, ALIGN_END); y += 60; } }
+  if (c >= 0) { const char *ct = player_tray_coltitle(c); if (ct[0]) {
+      y += 10;
+      const char *cv = player_tray_colvalue(c);
+      float vroom = 0;
+      if (cv[0]) {
+        float vw = text_width(cv, 22, 800, 0.3f) + 24, vh = 34, vx = x + w - 8 - vw, vy = y + 8;
+        gfx_rrect(vx, vy, vw, vh, vh / 2, col_alpha(ACC, 0.28f));
+        gfx_ring(vx, vy, vw, vh, vh / 2, 1, col_alpha(ACC2, 0.62f));
+        text_draw(cv, vx + vw / 2, vy + vh / 2 - text_line_height(22) / 2.0f, 22, 800, ACC2, 0.3f, 0, ALIGN_CENTER);
+        vroom = vw + 14;
+      }
+      text_draw(ct, x + 10, y + 11, 24, 800, ACC2, 1.2f, w - 24 - vroom, ALIGN_START);
+      gfx_rect(x + 8, y + 50, w - 16, 1, WHITE_A(22));
+      y += 62;
+    } }
   int n = player_tray_count(c); extern const char *player_tray_itemkey(int c, int i);
   for (int i = 0; i < n; i++) if (!strcmp(player_tray_itemkey(c, i), "pos")) { const char *lb, *sub, *vl, *th; int on, spin, tool; player_tray_item(c, i, &lb, &sub, &vl, &th, &on, &spin, &tool); int off = sty_off("pos"), h0 = nhit; if (off) gfx_opacity_push(0.35f); y += row_item(x, y, w, lb, sub, vl, 0, 0, a_posopen, 0, 0); if (off) { gfx_opacity_pop(); nhit = h0; } } /* Position first in its column: seen at once */
   for (int i = 0; i < n; i++) { const char *lb, *sub, *vl, *th; int on, spin, tool; int k = player_tray_item(c, i, &lb, &sub, &vl, &th, &on, &spin, &tool);
@@ -441,14 +472,28 @@ static void panel_draw(void) {
   phit(px, py, pw, ph, a_keep, 0, 0); /* the panel itself: taps on it do not reach the picture */
   int tk = player_tray_kind(); const char *title = kind == 9 ? T("Channels") : kind == 6 ? T("Speed") : kind == 2 ? T("Sources") : (kind == 3 || kind == 4) ? T("Audio & subtitles") : tk == 5 ? player_tray_title() : T("Episodes");
   float tx = px + 36; if (tk == 5) { circle(px + 72, py + 70, 42, "ph_back", 0, a_epback, 0); tx = px + 130; }
+  else if (kind == 3 || kind == 4) {
+    float icx = px + 62, icy = py + 70;
+    gfx_circle(icx, icy, 28, col_alpha(ACC, 0.24f));
+    gfx_ring(icx - 28, icy - 28, 56, 56, 28, 1.2f, col_alpha(ACC2, 0.58f));
+    icon_draw(tk == 4 ? "p_cc" : "p_spk", icx - 15, icy - 15, 30, ACC2);
+    tx = px + 106;
+  }
   text_draw(title, tx, py + 70 - text_line_height(40) / 2.0f, 40, 800, WHITE_A(250), -0.3f, pw - (tx - px) - 120, ALIGN_START);
   circle(px + pw - 72, py + 70, 42, "ph_x", 0, a_back, 0);
   float top = py + 136;
-  /* Audio & subtitles: two segments; subtitles have their own tabs (the file's, the addons') */
+  /* Audio & subtitles: liquid-glass segmented switch with icons; subtitles have their own tabs */
   if (kind == 3 || kind == 4) { float sx = px + 28, sw = (pw - 56) / 2; static Tween segX; tween_to(&segX, tk == 4 ? 1 : 0, 0.3f, EASE_WEB); tween_tick(&segX, phDt);
-    gfx_rrect(sx, top, 2 * sw - 8, 76, 38, WHITE_A(18)); gfx_rrect(sx + segX.v * sw, top, sw - 8, 76, 38, WHITE_A(240)); /* the white pill glides to the one chosen */
+    gfx_rrect(sx, top, 2 * sw - 8, 76, 38, WHITE_A(14));
+    gfx_ring(sx, top, 2 * sw - 8, 76, 38, 1.2f, WHITE_A(30));
+    gfx_shadow(sx + segX.v * sw + 3, top + 6, sw - 14, 68, 34, 14, BLACK_A(90));
+    gfx_rrect(sx + segX.v * sw + 3, top + 3, sw - 14, 70, 35, WHITE_A(242)); /* the luminous pill glides to the one chosen */
     for (int i = 0; i < 2; i++) { int on = (i == 0 && tk == 3) || (i == 1 && tk == 4); float x = sx + i * sw, k = i ? segX.v : 1 - segX.v;
-      text_draw(i ? T("Subtitles") : T("Audio"), x + (sw - 8) / 2, top + 38 - text_line_height(30) / 2.0f, 30, 800, col_mix(WHITE_A(230), RGB(14, 12, 20), k), 0, 0, ALIGN_CENTER);
+      const char *lbl = i ? T("Subtitles") : T("Audio");
+      uint32_t col = col_mix(WHITE_A(225), RGB(14, 12, 20), k);
+      float tw2 = text_width(lbl, 29, 800, 0), totw = 26 + 10 + tw2, ix2 = x + (sw - 8 - totw) / 2;
+      icon_draw(i ? "p_cc" : "p_spk", ix2, top + 38 - 13, 26, col);
+      text_draw(lbl, ix2 + 36, top + 38 - text_line_height(29) / 2.0f, 29, 800, col, 0, 0, ALIGN_LEFT);
       phit(x, top, sw - 8, 76, on ? a_keep : a_panel, i ? 4 : 3, 0); } top += 96; }
   if (kind == 9) { float ph_live_panel_draw(float px, float top, float pw, float bot, Scroll *tabs, Scroll *list, void (*hit)(float, float, float, float, void (*)(int, int), int, int));
     chTabY = top; scroll_tick(&panV); ph_live_panel_draw(px, top, pw, py + ph - 24, &tabV, &panV, phit);
@@ -458,11 +503,12 @@ static void panel_draw(void) {
     float tw[12]; const char *tn[12]; int ton[12], nt = tabs < 12 ? tabs : 12;
     for (int i = 0; i < nt; i++) { int st = tk == 4 && ntabs <= 1 && i == tabs - 1; tn[i] = st ? T("Sync & style") : ntabs > 1 ? player_tray_tabname(i) : T("Subtitles"); tw[i] = text_width(tn[i], 28, 700, 0) + 52;
       ton[i] = tk == 4 ? (st ? subStyle : !subStyle && (ntabs > 1 ? i == player_tray_tab() : 1)) : i == player_tray_tab();
-      gfx_rrect(x, top, tw[i], 66, 33, WHITE_A(16)); if (ton[i]) { onX = x - x0; onW = tw[i]; } phit(x, top, tw[i], 66, a_tab, st ? -1 : i, 0); x += tw[i] + 12; tot += tw[i] + 12; }
+      gfx_rrect(x, top, tw[i], 66, 33, WHITE_A(12)); gfx_ring(x, top, tw[i], 66, 33, 1.2f, WHITE_A(28)); if (ton[i]) { onX = x - x0; onW = tw[i]; } phit(x, top, tw[i], 66, a_tab, st ? -1 : i, 0); x += tw[i] + 12; tot += tw[i] + 12; }
     if (onW > 0) { if (!tSeen || panA.v < 0.5f) { tween_set(&tX, onX); tween_set(&tW, onW); tSeen = 1; } else { tween_to(&tX, onX, 0.3f, EASE_WEB); tween_to(&tW, onW, 0.3f, EASE_WEB); } tween_tick(&tX, phDt); tween_tick(&tW, phDt);
-      gfx_rrect(x0 + tX.v, top, tW.v, 66, 33, col_alpha(ACC, 0.8f)); } /* the lit pill glides to the tab chosen */
+      gfx_rrect(x0 + tX.v, top, tW.v, 66, 33, col_alpha(ACC, 0.88f)); gfx_rrect_v(x0 + tX.v, top, tW.v, 66, 33, WHITE_A(44), WHITE_A(0)); gfx_ring(x0 + tX.v, top, tW.v, 66, 33, 1.2f, WHITE_A(80)); } /* the lit pill glides to the tab chosen */
     x = x0; for (int i = 0; i < nt; i++) { float c = onW > 0 ? clampf(1 - fabsf((x - x0) - tX.v) / (tw[i] > 1 ? tw[i] : 1), 0, 1) : 0; text_draw(tn[i], x + tw[i] / 2, top + 33 - text_line_height(28) / 2.0f, 28, 700, col_mix(WHITE_A(220), ACC_FG, c), 0, 0, ALIGN_CENTER); x += tw[i] + 12; }
     gfx_clip_pop(); tabV.max = tot + 56 - pw; scroll_tick(&tabV); top += 88; }
+  if (kind == 3 || kind == 4) { gfx_rect(px + 28, top - 8, pw - 56, 1, WHITE_A(20)); }
   if (tk == 2 || tk == 5) top = src_chips(px, top, pw);
   float lt = top, lh = py + ph - 24 - lt, x = px + 22, w = pw - 44; gfx_clip_push(px, lt, pw, lh); scroll_tick(&panV); scroll_tick(&panV2); hcY0 = lt; hcY1 = lt + lh;
   { static int lastKey = -1, dir = 1; static Tween navA; int key = kind * 100000 + tk * 1000 + (tk == 4 || tk == 1 ? player_tray_tab() * 10 : 0) + subStyle;
