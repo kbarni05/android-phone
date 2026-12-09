@@ -49,20 +49,22 @@ int ph_font_px(int base) {
 }
 void phone_layout(int dw, int dh) { lastDw = dw; lastDh = dh;
   float us = phone_ui_scale();
-  float upd = 1.62f / us; /* comfortable baseline: 1.62 units per dp (1 unit ~= 0.62 dp), scaled by user's UI scale */
+  float d = pplat_density();
+  float upd = 1.56f / us; /* comfortable baseline: 1.56 units per dp (1 unit ~= 0.64 dp), scaled by user's UI scale */
   if (dw > dh && !phPlayerLayout) { /* sideways, the pages: same comfortable physical scale as upright, more room across */
-    float d = pplat_density(); pxPerUnit = d > 0 ? d / upd : 1; if (pxPerUnit < 0.5f) pxPerUnit = 0.5f;
+    pxPerUnit = d > 0 ? d / upd : 1; if (pxPerUnit < 0.5f) pxPerUnit = 0.5f;
     { float uh = dh / pxPerUnit; if (uh > TABW_H) { float th = TABW_H + (uh - TABW_H) * 0.4f; pxPerUnit = dh / th; } } /* a tablet held sideways: things grow gently with the screen */
     sb_layout_w = floorf(dw / pxPerUnit); sb_layout_h = floorf(dh / pxPerUnit); }
-  else if (dw > dh) { /* sideways (a film): player layout scaled comfortably by UI scale */
-    float ph = floorf(900.0f / clampf(us, 0.85f, 1.15f));
+  else if (dw > dh) { /* sideways (a film): density-aware player layout (1.68 units/dp), clamped [600..1080] so phone HUD is crisp and comfortable */
+    float dpH = d > 0 ? dh / d : 411;
+    float ph = floorf(clampf(dpH * (1.68f / us), 600, 1080));
     sb_layout_h = ph; sb_layout_w = floorf(ph * dw / dh); pxPerUnit = dh / ph; }
-  else { /* upright: comfortable 1.62 units/dp baseline (~666 u on a 411 dp phone), user-scalable without breaking rows */
-    float d = pplat_density(); float dp = d > 0 ? dw / d : 411;
-    sb_layout_w = floorf(clampf(dp * upd, 600, 1800)); pxPerUnit = dw / sb_layout_w; sb_layout_h = floorf(dh / pxPerUnit); }
+  else { /* upright: comfortable 1.56 units/dp baseline (~641 u on a 411 dp phone), user-scalable without breaking rows */
+    float dp = d > 0 ? dw / d : 411;
+    sb_layout_w = floorf(clampf(dp * upd, 580, 1800)); pxPerUnit = dw / sb_layout_w; sb_layout_h = floorf(dh / pxPerUnit); }
   float t, b; pplat_insets(&t, &b); INS_T = t / pxPerUnit; INS_B = b / pxPerUnit; insAt = app_now();
   video_set_surface(dw, dh); extern void player_layout_changed(void); player_layout_changed(); /* the picture placed for the new shape (the plane reads it in the new pixels) */
-  fprintf(stderr, "[phone] layout %.0fx%.0f for %dx%d (scale %.0f%%, text %.0f%%), bars %.0f / %.0f\n", sb_layout_w, sb_layout_h, dw, dh, us * 100, (uiTextMul > 0 ? uiTextMul : 1) * 100, INS_T, INS_B);
+  fprintf(stderr, "[phone] layout %.0fx%.0f for %dx%d (density %.2f, scale %.0f%%, text %.0f%%), bars %.0f / %.0f\n", sb_layout_w, sb_layout_h, dw, dh, d, us * 100, (uiTextMul > 0 ? uiTextMul : 1) * 100, INS_T, INS_B);
 }
 
 /* ---- the finger ---- */
