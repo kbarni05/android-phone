@@ -884,7 +884,8 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       { static const Opt BR[] = { { "100", "100%" }, { "80", "80%" }, { "60", "60%" }, { "40", "40%" } }; ch_row(y, T("Brightness"), NULL, "subsBright", BR, N(BR), "100"); y = grp_end(); }
       /* Section 3: Layout & timing */
       y += head(y, T("Layout & timing"));
-      grp(y, 4);
+      grp(y, 5);
+      sw_row(y, T("Auto-sync downloaded subtitles"), NULL, "subsAutoSync", 1); y += RH;
       ch_row(y, T("Position"), NULL, "subsPosPct", SPOS, N(SPOS), "8"); y += RH;
       { static const Opt SA[] = { { "auto", "Auto" }, { "center", "Center" }, { "left", "Left" }, { "right", "Right" } };
         ch_row(y, T("Subtitle alignment"), NULL, "subsAlign", SA, N(SA), "auto"); y += RH; }

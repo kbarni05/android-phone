@@ -174,6 +174,7 @@ static void a_dl(int a, int b) { (void)a; (void)b; if (dlMode == 2) { dlOpen = !
   if (ph_dl_add_quiet(&it, vid, ep, st)) pplat_haptic(); } /* (a torrent playing: it keeps what plays from now on, the film as it is) */
 extern int player_sleep_status(int *endEp); extern void player_sleep_cycle(void); extern void player_instant_replay(void); extern void player_scene_bookmark(void); extern void player_oled_dim_cycle(void);
 extern void player_warm_night_cycle(void); extern void player_sub_jump(int dir); extern void player_ab_loop_toggle(void); extern int player_ab_loop_state(double *a, double *b);
+extern void player_sub_sync_run(void); extern int player_sub_sync_info(char *out, int cap, int *running);
 static int holdBoost; static float holdPrevSpeed = 1; static double holdDownAt; /* (mobile QoL: 2x hold-to-speed-boost) */
 static void a_tool(int a, int b) { (void)b; pplat_haptic_k(HK_TICK, 0.6f); keep();
   if (a == 1) player_sleep_cycle();
@@ -182,7 +183,9 @@ static void a_tool(int a, int b) { (void)b; pplat_haptic_k(HK_TICK, 0.6f); keep(
   else if (a == 4) player_oled_dim_cycle();
   else if (a == 5) { a_back(0, 0); player_sub_jump(-1); }
   else if (a == 6) player_ab_loop_toggle();
-  else if (a == 7) player_warm_night_cycle(); }
+  else if (a == 7) player_warm_night_cycle();
+  else if (a == 8) { player_sub_sync_run(); }
+  else if (a == 9) { int on = !store_bool("subsAutoSync", 1); store_set("subsAutoSync", on ? "true" : "false"); if (on) player_sub_sync_run(); } }
 static void a_zap(int sd, int b) { (void)b; keep(); live_zap(sd > 0 ? 1 : -1); pplat_haptic_k(HK_TICK, 0.6f); } /* a channel: the next one, or the one before */
 static void a_todl(int a, int b) { (void)a; (void)b; player_back(); app_go(SCR_DISC, NULL, 1); }
 #define TOPY 84.0f
@@ -956,6 +959,10 @@ static void panel_draw(void) {
       else if (abst == 1) { char fa[16]; fmt(aba, fa, sizeof fa); snprintf(abl, sizeof abl, "A: %s", fa); }
       else snprintf(abl, sizeof abl, "%s", T("Off"));
       y += 14;
+      { char sySt[120] = ""; int syRun = 0;
+        if (player_sub_sync_info(sySt, sizeof sySt, &syRun))
+          y += row_item(x, y, w, T("Auto-sync subtitles"), sySt[0] ? sySt : T("Line up with audio"), NULL, syRun, 0, a_tool, 8, 0);
+        y += row_item(x, y, w, T("Auto-sync on pick"), store_bool("subsAutoSync", 1) ? T("On") : T("Off"), NULL, store_bool("subsAutoSync", 1), 0, a_tool, 9, 0); }
       y += row_item(x, y, w, T("Sleep timer"), sl, NULL, sm > 0 || epEnd, 0, a_tool, 1, 0);
       y += row_item(x, y, w, T("Instant replay (-10 s)"), NULL, NULL, 0, 0, a_tool, 2, 0);
       y += row_item(x, y, w, T("Previous subtitle line"), NULL, NULL, 0, 0, a_tool, 5, 0);
