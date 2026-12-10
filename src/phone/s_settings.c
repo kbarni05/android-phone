@@ -60,7 +60,7 @@ static const Opt VOL[] __attribute__((unused)) = { { "10", "10%" }, { "20", "20%
 static const Opt ACCENTS[] = { { "logo", "From the logo" }, { "adaptive", "From the artwork" }, { "purple", "Purple" }, { "violet", "Violet" }, { "fuchsia", "Fuchsia" }, { "pink", "Pink" }, { "rose", "Rose" }, { "red", "Red" }, { "orange", "Orange" }, { "amber", "Amber" }, { "gold", "Gold" }, { "lime", "Lime" }, { "green", "Green" }, { "emerald", "Emerald" }, { "teal", "Teal" }, { "cyan", "Cyan" }, { "sky", "Sky" }, { "blue", "Blue" }, { "indigo", "Indigo" }, { "lavender", "Lavender" }, { "plum", "Plum" }, { "magenta", "Magenta" }, { "coral", "Coral" }, { "peach", "Peach" }, { "sand", "Sand" }, { "olive", "Olive" }, { "mint", "Mint" }, { "ocean", "Ocean" }, { "slate", "Slate" }, { "graphite", "Graphite" } };
 #define N(a) ((int)(sizeof(a) / sizeof(a)[0]))
 
-enum { P_MAIN = 0, P_PLAY, P_SUBS, P_PG, P_AUDIO, P_NIGHT, P_NET, P_LOOK, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_SYNC, P_N };
+enum { P_MAIN = 0, P_PLAY, P_SUBS, P_PG, P_AUDIO, P_NIGHT, P_NET, P_LOOK, P_DISPLAY, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_SYNC, P_N };
 typedef struct { int page; Scroll v[P_N]; int pickKey; const Opt *pickOpts; int pickN; char code[8]; double codeAt; int syncing; } St;
 static St S;
 static float rowY;
@@ -465,7 +465,8 @@ static void face_row(float y, const Profile *p, const char *label, const char *v
   if (gRow > 0) gfx_rect(gx + 96, y, gw - 96, 1, WHITE_A(14)); gRow++;
   if (p) face_draw(p->seed, p->pal, gx + 26 + 24, y + RH / 2, 52, NULL, 1); else { gfx_ring(gx + 26, y + RH / 2 - 24, 48, 48, 24, 2, WHITE_A(90)); icon_draw("ph_plus", gx + 26 + 10, y + RH / 2 - 14, 28, WHITE_A(200)); }
   float x = gx + 96, vw = value && *value ? text_width(value, F_SMALL + 1, 600, 0) + 24 : 0; text_draw(label, x, y + RH / 2 - text_line_height(F_BODY) / 2.0f, F_BODY, 600, TXT, 0, gw - 96 - 80 - vw, ALIGN_START);
-  if (p && act == prof_edit && profiles_locked(p->id)) icon_draw("pf_lock", x + fminf(text_width(label, F_BODY, 600, 0), gw - 96 - 80 - vw) + 10, y + RH / 2 - 13, 26, WHITE_A(150));
+  { float lw = fminf(text_width(label, F_BODY, 600, 0), gw - 96 - 80 - vw); if (p && p->kids) { const char *kl = T("KIDS"); float kw = text_width(kl, F_TINY, 800, 0) + 18; float kx = x + lw + 12; if (kx + kw < gx + gw - 90) { gfx_rrect(kx, y + RH / 2 - 14, kw, 28, 14, col_alpha(ACC, 0.24f)); gfx_ring(kx, y + RH / 2 - 14, kw, 28, 14, 1, col_alpha(ACC, 0.55f)); text_draw(kl, kx + kw / 2, y + RH / 2 - text_line_height(F_TINY) / 2.0f, F_TINY, 800, ACC2, 0, 0, ALIGN_CENTER); } }
+    if (p && act == prof_edit && profiles_locked(p->id)) icon_draw("pf_lock", x + lw + (p->kids ? 54 : 10), y + RH / 2 - 13, 26, WHITE_A(150)); }
   if (vw > 0) text_draw(value, gx + gw - 26 - 32 - 14, y + RH / 2 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 600, TXT3, 0, 0, ALIGN_END);
   icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100)); hit_act(gx, y, gw, RH, act, a, 0); }
 static float prof_page(float y) { int n = profiles_count(), add = n < PROF_MAX; grp(y, n + add);
@@ -604,8 +605,9 @@ static float main_list(float y) {
         nav_val_row(y, "sun", TINT_GOLD, T("Night & Comfort"), nv, P_NIGHT); y += RH; }
       nav_val_row(y, "ph_down", TINT_BLUE, T("Downloads"), NULL, P_DL); y = grp_end();
       /* Group 2: Customize (Appearance, Content & Network, Language) */
-      y += head(y, T("Customize")); grp(y, 3);
+      y += head(y, T("Customize")); grp(y, 4);
       nav_val_row(y, "st_look", TINT_PURPLE, T("Appearance"), NULL, P_LOOK); y += RH;
+      nav_val_row(y, "st_clock", TINT_TEAL, T("Display"), !strcmp(store_get("uiMotion", "full"), "off") ? T("Off") : !strcmp(store_get("uiMotion", "full"), "fast") ? T("Fast") : !strcmp(store_get("uiMotion", "full"), "calm") ? T("Calm") : T("Full"), P_DISPLAY); y += RH;
       nav_val_row(y, "set_net", TINT_TEAL, T("Content & Network"), NULL, P_NET); y += RH;
       { const char *cur = store_get("uiLang", "auto"); nav_val_row(y, "st_lang", TINT_TEAL, T("Language"), !strcmp(cur, "auto") ? T("Auto") : i18n_lang_name(cur), P_LANG); } y = grp_end();
       /* Group 3: Sync & Account (Cloud sync, Addons, Trakt, About) */
@@ -929,11 +931,7 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
     case P_ROWS: title = T("Arrange rows"); y = rows_page(y); break;
     case P_SYNC: title = T("Cloud sync"); y = sync_page(y); break;
     case P_LOOK: title = T("Appearance"); y = look_preview(y); grp(y, 1); nav_row(y, NULL, 0, T("Arrange rows"), NULL, P_ROWS); y = grp_end();
-      { static const Opt UIS[] = { { "85", "Compact (85%)" }, { "100", "Comfortable (100%)" }, { "110", "Large (110%)" }, { "120", "Extra large (120%)" } };
-        static const Opt UIT[] = { { "90", "Small (90%)" }, { "100", "Comfortable (100%)" }, { "110", "Large (110%)" }, { "120", "Extra large (120%)" } };
-        grp(y, 4);
-        ch_row(y, T("UI scale"), NULL, "uiScale", UIS, N(UIS), "100"); y += RH;
-        ch_row(y, T("Text size"), NULL, "uiTextSize", UIT, N(UIT), "100"); y += RH;
+      { grp(y, 2);
         ch_row(y, T("Accent colour"), NULL, "accent", ACCENTS, N(ACCENTS), "logo"); y += RH;
         ch_row(y, T("Spoilers"), NULL, "spoilers", SPOILO, N(SPOILO), "off"); y = grp_end(); }
       { /* the colours: the two that follow the title (its logo, its artwork), then the twenty-eight (graphite last), in a centred grid of fives; held, a bubble of glass lifts over the colour under the finger and follows it across, picking as it goes */
@@ -967,6 +965,18 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         text_draw(!strcmp(cur, "logo") ? T("From the logo") : !strcmp(cur, "adaptive") ? T("From the artwork") : T("One colour everywhere"), SB_W / 2, y + h - 40, F_TINY, 700, TXT3, 0, 0, ALIGN_CENTER);
         y += h + 30; }
       break;
+    case P_DISPLAY: title = T("Display"); {
+      static const Opt MO[] = { { "full", "Full" }, { "calm", "Calm" }, { "fast", "Fast" }, { "off", "Off" } };
+      static const Opt GL[] = { { "glass", "Liquid glass" }, { "solid", "Solid panes" } };
+      static const Opt UIS[] = { { "85", "Compact (85%)" }, { "100", "Comfortable (100%)" }, { "110", "Large (110%)" }, { "120", "Extra large (120%)" } };
+      static const Opt UIT[] = { { "90", "Small (90%)" }, { "100", "Comfortable (100%)" }, { "110", "Large (110%)" }, { "120", "Extra large (120%)" } };
+      y += head(y, T("Motion")); grp(y, 1);
+      ch_row(y, T("Animations"), T("Full, a calmer pace, faster, or off"), "uiMotion", MO, N(MO), "full"); y = grp_end();
+      y += head(y, T("Look")); grp(y, 3);
+      ch_row(y, T("Glass"), T("Solid panes are clearer and easier on older phones"), "uiGlass", GL, N(GL), "glass"); y += RH;
+      ch_row(y, T("UI scale"), NULL, "uiScale", UIS, N(UIS), "100"); y += RH;
+      ch_row(y, T("Text size"), NULL, "uiTextSize", UIT, N(UIT), "100"); y = grp_end();
+      break; }
     case P_LANG: title = T("Language"); { int keyRow = !tmdb_builtin();
       { const char *cur = store_get("uiLang", "auto"); int n = i18n_lang_count(); if (n > 39) n = 39; /* every language at once, the one in use ticked: a tap picks it */
         grp(y, n + 1); for (int i = 0; i <= n; i++) { const char *code = i ? i18n_lang_code(i - 1) : "auto"; int on = !strcmp(cur, code); rres = 90; row_base(y, NULL, 0, i ? i18n_lang_name(code) : T("Auto"), NULL, RH);

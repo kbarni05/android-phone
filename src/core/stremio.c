@@ -354,7 +354,8 @@ static void on_cat_job(int st, const unsigned char *b, size_t n, void *ud);
    except where the list is about now (#81: live sports' times and ids went stale): an events or sport catalog, or an
    addon saying its list ages within the hour (cacheMaxAge; 0: never kept as current), whose fresh answer always
    shows. Longer ages (Cinemeta says 4 h) keep the 12 h rule */
-static int adult_skip(const cJSON *ad, const cJSON *cat) { /* (#137: hide adult-flagged addons/catalogs when hideAdult is enabled) */
+static int adult_skip(const cJSON *ad, const cJSON *cat) { /* (#137: hide adult-flagged addons/catalogs when hideAdult is enabled, and always for a child's profile) */
+  if (profiles_kids_active()) return 1;
   if (!strcmp(store_get("hideAdult", "true"), "false")) return 0;
   const cJSON *m = ad ? js_obj(ad, "manifest") : NULL;
   if (m && js_bool(js_obj(m, "behaviorHints"), "adult", 0)) return 1;

@@ -18,6 +18,7 @@
 #include "core/keys.h"
 #include "core/i18n.h"
 #include "core/store.h"
+#include "ui/glass.h"
 #include "ui/text.h"
 #include "ui/subfonts.h"
 #include "ui/img.h"
@@ -97,6 +98,7 @@ static void fmt(double t, char *o, size_t cap) { int s = (int)(t < 0 ? 0 : t); i
    words; before the picture runs (no copy of it yet) the plain glass it had */
 int ph_liquid_pic(float x, float y, float w, float h, float r, float press);
 static void pglass(float x, float y, float w, float h, float r, uint32_t live, uint32_t plain, int plainGlass, float press) {
+  if (ui_solid_glass()) { (void)live; (void)plainGlass; (void)press; gfx_rrect(x, y, w, h, r, (plain & 0xffffffu) | 0xe8000000u); return; } /* (Display › Glass: solid panes) */
   if (ph_liquid_pic(x, y, w, h, r, press)) { if (live & 0xff000000u) gfx_rrect(x, y, w, h, r, live); return; }
   if (plainGlass) ph_glass(x, y, w, h, r, plain); else gfx_rrect(x, y, w, h, r, plain); }
 static void circle(float cx, float cy, float r, const char *icon, int lit, PFn fn, int a) {
