@@ -283,6 +283,22 @@ int best_lang_match(const Stream *s, char *badge, size_t cap) {
   }
   return res;
 }
+int best_stream_res(const Stream *s) {
+  if (!s) return 0;
+  char t[2048]; best_stream_info(s, t, sizeof t);
+  return res_n(best_res_of(t));
+}
+int best_stream_cached(const Stream *s) {
+  if (!s || s->p2p || !s->url[0]) return 0;
+  char raw[1100], nt[1100]; snprintf(raw, sizeof raw, "%s %s", s->name, s->title); lower(raw, nt, sizeof nt);
+  if (strstr(nt, "download]") || strstr(nt, "uncached") || strstr(nt, "needs to download") || strstr(nt, "\xe2\x8f\xb3")) return 0;
+  return 1;
+}
+double best_stream_mb(const Stream *s) {
+  if (!s) return 0;
+  char t[2048]; best_stream_info(s, t, sizeof t);
+  return size_mb(t);
+}
 #ifdef SB_PHONE
 static int panel_res(void) { static int pl; if (!pl) { extern int plat_panel_lines(void); int L = plat_panel_lines(); pl = L >= 2000 ? 2160 : L >= 1000 ? 1080 : L > 0 ? 720 : 1080; } return pl; } /* the phone's panel as a resolution class */
 #endif

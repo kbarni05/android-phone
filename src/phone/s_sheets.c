@@ -25,7 +25,8 @@
 
 /* ---- streams ---- */
 #define MAXS 400
-static struct { Item it; char vid[SB_VID], ep[300]; Stream *s; int n; char grp[MAXS][96]; unsigned tok; int pending, count, done; Scroll v; char addons[12][96]; int na, only; int best; } S;
+#define MAXTABS 18
+static struct { Item it; char vid[SB_VID], ep[300]; Stream *s; int n; char grp[MAXS][96]; unsigned tok; int pending, count, done; Scroll v; char addons[12][96]; int na, only, sortMode; int best; } S;
 static void part(StreamGroup *g, int gi, void *ud) { (void)gi; (void)ud; for (int i = 0; i < g->n && S.n < MAXS; i++) { S.s[S.n] = g->items[i]; snprintf(S.grp[S.n], 96, "%s", g->name); S.n++; } free(g->items); }
 static void done(int total, void *ud) { (void)total; (void)ud; S.done = 1; S.tok = 0; }
 static void ans(int pending, int count, void *ud) { (void)ud; S.pending = pending; S.count = count; }
@@ -49,6 +50,7 @@ static void pop_close(int a, int b) { (void)a; (void)b; if (stPopArmed && !ph_ho
 static int stPicked; /* a tab tapped: it stays */
 static void st_cast_act(int a, int b) { (void)a; (void)b; cast_open(); }
 static void only_act(int i, int b) { (void)b; stPicked = 1; if (i == S.only) return; S.only = i; S.v.pos = 0; S.v.vel = 0; }
+static void sort_act(int a, int b) { (void)a; (void)b; S.sortMode = (S.sortMode + 1) % 3; S.v.pos = 0; S.v.vel = 0; pplat_haptic_k(HK_TICK, 0.6f); }
 /* a stream's lines as its addon wrote them (people shape them in the addon's settings) */
 /* the streams: the title's logo in the middle, a tab per addon under it (the lit pill gliding), and the chosen
    addon's streams, each a card with its name and its lines as the addon wrote them */
@@ -87,6 +89,16 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
     if (waitOn) { char n1[12]; snprintf(n1, 12, "%d", S.pending); snprintf(w, sizeof w, "%s", S.pending == 1 ? T("1 add-on left") : T1("{n} add-ons left", "n", n1)); } tween_to(&wA, waitOn ? 1 : 0, 0.35f, EASE_CSS_EASE); tween_tick(&wA, phDt); if (wA.v < 0.01f) w[0] = 0; /* (the waiting words fade out as the last addon answers; kept as they were meanwhile) */
     char line[400]; snprintf(line, sizeof line, "%s%s%s%s%s", dlMode ? T("Choose what to download") : "", dlMode && (S.ep[0] || w[0]) ? "  \xc2\xb7  " : "", S.ep, S.ep[0] && w[0] ? "  \xc2\xb7  " : "", w); int epPill = !dlMode && strchr(S.vid, ':'); /* an episode: its line at the left, the Watched pill at its right (never over the logo) */
     if (line[0]) { gfx_opacity_push(w[0] && !dlMode && !S.ep[0] ? wA.v : 1); if (epPill) text_draw(line, PAD, y + 178 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 600, TXT2, 0, cw - 300, ALIGN_START); else text_draw(line, SB_W / 2, y + 172, F_SMALL, 600, TXT2, 0, cw, ALIGN_CENTER); gfx_opacity_pop(); } }
+  /* top-left sort toggle pill (symmetric with the cast button on the right) */
+  if (S.n > 1) {
+    const char *sl = S.sortMode == 1 ? T("Quality") : S.sortMode == 2 ? T("Smallest") : T("Sort");
+    float sh = 52, sw = text_width(sl, F_TINY, 700, 0) + 34, sx = PAD, sy = y + 40;
+    int pr = ph_pressed(sx, sy, sw, sh);
+    gfx_rrect(sx, sy, sw, sh, sh / 2, S.sortMode ? col_alpha(ACC, pr ? 0.55f : 0.36f) : WHITE_A(pr ? 30 : 14));
+    gfx_ring(sx, sy, sw, sh, sh / 2, 1.1f, S.sortMode ? col_alpha(ACC2, 0.85f) : WHITE_A(28));
+    text_draw(sl, sx + sw / 2, sy + sh / 2 - text_line_height(F_TINY) / 2.0f, F_TINY, 700, S.sortMode ? TXT : WHITE_A(215), 0, 0, ALIGN_CENTER);
+    hit_act(sx - 8, sy - 8, sw + 16, sh + 16, sort_act, 0, 0);
+  }
   /* the cast button: on a TV instead (lit while connected: what is picked here plays there) */
   { int cs = cast_icon_state(); float r = 34, cx = SB_W - PAD - r, cy = y + 66; int pr = ph_pressed(cx - r, cy - r, 2 * r, 2 * r); if (cs == 0) gfx_opacity_push(0.5f);
     gfx_circle(cx, cy, r, WHITE_A(pr ? 34 : 16)); gfx_ring(cx - r, cy - r, 2 * r, 2 * r, r, 1, WHITE_A(30)); icon_draw(cs == 3 ? "ph_cast_on" : "ph_cast", cx - 18, cy - 18, 36, WHITE_A(cs == 3 ? 245 : 220)); /* (connected: the TV-connected icon, nothing else) */ if (cs == 0) gfx_opacity_pop();
@@ -98,29 +110,42 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
     gfx_scale_push(sc, sc, px + pw / 2, py + ph / 2); gfx_rrect(px, py, pw, ph, ph / 2, col_mix(WHITE_A(22), ACC | 0xff000000u, wt.v)); gfx_ring(px, py, pw, ph, ph / 2, 1, WHITE_A(30));
     icon_draw(on ? "ph_check" : "eye", px + 18, py + ph / 2 - 14, 28, on ? ACC_FG : WHITE_A(230)); text_draw(lb, px + 54, py + ph / 2 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 700, on ? ACC_FG : WHITE_A(235), 0, 0, ALIGN_START);
     gfx_scale_pop(); hit_act(px, py, pw, ph, ep_seen_act, 0, 0); }
-  /* the tabs: optional preferred-language tab (e.g. HUN) first when matches exist, then every addon */
-  int cnt[12] = { 0 }, prefCnt = 0;
+  /* the tabs: smart filter tabs (preferred audio, 4K, 1080p, Instant) when matches exist, then every addon */
+  int cnt[12] = { 0 }, prefCnt = 0, uhdCnt = 0, fhdCnt = 0, cacCnt = 0;
   char prefTag[12] = ""; best_pref_lang_tag(prefTag, sizeof prefTag);
-  int lmCache[MAXS]; char bdgCache[MAXS][24];
+  int lmCache[MAXS], resCache[MAXS], cacCache[MAXS]; char bdgCache[MAXS][24];
   for (int i = 0; i < S.n; i++) {
     lmCache[i] = best_lang_match(&S.s[i], bdgCache[i], sizeof bdgCache[i]);
+    resCache[i] = best_stream_res(&S.s[i]);
+    cacCache[i] = best_stream_cached(&S.s[i]);
     if (prefTag[0] && (lmCache[i] & BEST_LM_PREF)) prefCnt++;
+    if (resCache[i] >= 2160) uhdCnt++; else if (resCache[i] == 1080) fhdCnt++;
+    if (cacCache[i]) cacCnt++;
     for (int k = 0; k < S.na; k++) if (!strcmp(S.s[i].addon, S.addons[k])) { cnt[k]++; break; }
   }
   int hasPrefTab = (prefTag[0] && prefCnt > 0) ? 1 : 0;
-  if (S.only == -2 && !hasPrefTab) S.only = -1;
-  if (S.only != -2 && (S.only < 0 || S.only >= S.na)) { S.only = 0; if (S.best >= 0) for (int k = 0; k < S.na; k++) if (!strcmp(S.s[S.best].addon, S.addons[k])) S.only = k; } /* the best fit's addon first */
+  int hasUhdTab = (uhdCnt > 0 && uhdCnt < S.n) ? 1 : 0;
+  int hasFhdTab = (fhdCnt > 0 && fhdCnt < S.n) ? 1 : 0;
+  int hasCacTab = (cacCnt > 0 && cacCnt < S.n) ? 1 : 0;
+  if ((S.only == -2 && !hasPrefTab) || (S.only == -3 && !hasUhdTab) || (S.only == -4 && !hasFhdTab) || (S.only == -5 && !hasCacTab)) S.only = -1;
+  if (S.only > -2 && (S.only < 0 || S.only >= S.na)) { S.only = 0; if (S.best >= 0) for (int k = 0; k < S.na; k++) if (!strcmp(S.s[S.best].addon, S.addons[k])) S.only = k; } /* the best fit's addon first */
   if (!stPicked && S.only >= 0 && !cnt[S.only]) for (int k = 0; k < S.na; k++) if (cnt[k]) { S.only = k; break; } /* never an empty tab while another has streams */
-  int tabVal[13], ntabs = 0, activeTab = 0;
+  int tabVal[MAXTABS], ntabs = 0, activeTab = 0;
   if (hasPrefTab) tabVal[ntabs++] = -2;
-  for (int k = 0; k < S.na && ntabs < 13; k++) tabVal[ntabs++] = k;
+  if (hasUhdTab) tabVal[ntabs++] = -3;
+  if (hasFhdTab) tabVal[ntabs++] = -4;
+  if (hasCacTab) tabVal[ntabs++] = -5;
+  for (int k = 0; k < S.na && ntabs < MAXTABS; k++) tabVal[ntabs++] = k;
   for (int t = 0; t < ntabs; t++) if (tabVal[t] == S.only) activeTab = t;
   float ty = y + 218, th = 64; static Scroll tv; static Tween tX, tW; static int lastTab = -1, dir = 1; static Tween listA;
-  { float x0 = PAD - tv.pos, x = x0, ws[13], onX = 0, onW = 0; char l[13][120]; ph_drag(0, ty, SB_W, th, &tv, 0); scroll_tick(&tv); gfx_clip_push(0, ty - 4, SB_W, th + 8);
-    static Tween twT[13]; float sp[13];
+  { float x0 = PAD - tv.pos, x = x0, ws[MAXTABS], onX = 0, onW = 0; char l[MAXTABS][120]; ph_drag(0, ty, SB_W, th, &tv, 0); scroll_tick(&tv); gfx_clip_push(0, ty - 4, SB_W, th + 8);
+    static Tween twT[MAXTABS]; float sp[MAXTABS];
     for (int t = 0; t < ntabs; t++) {
       int tvk = tabVal[t];
       if (tvk == -2) snprintf(l[t], 120, "%s  %d", prefTag, prefCnt);
+      else if (tvk == -3) snprintf(l[t], 120, "4K  %d", uhdCnt);
+      else if (tvk == -4) snprintf(l[t], 120, "1080p  %d", fhdCnt);
+      else if (tvk == -5) snprintf(l[t], 120, "%s  %d", T("Instant"), cacCnt);
       else snprintf(l[t], 120, "%s  %d", S.addons[tvk], cnt[tvk]);
       float base = text_width(l[t], F_SMALL + 1, 700, 0) + 48, want = base + (tvk >= 0 && !S.done && !cnt[tvk] ? 30 : 0);
       if (stFresh || twT[t].v <= 0) tween_set(&twT[t], want); else if (twT[t].to != want) tween_to(&twT[t], want, 0.3f, EASE_WEB); tween_tick(&twT[t], phDt); ws[t] = twT[t].v; sp[t] = clampf((ws[t] - base) / 30, 0, 1);
@@ -135,7 +160,7 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
     x = x0; for (int t = 0; t < ntabs; t++) { float c = clampf(1 - fabsf((x - x0) - tX.v) / ws[t], 0, 1); uint32_t idleCol = tabVal[t] == -2 ? RGB(0x6c, 0xf5, 0xc2) : WHITE_A(220); uint32_t actCol = S.only == -2 ? RGB(0x09, 0x22, 0x18) : ACC_FG; text_draw(l[t], x + 24, ty + th / 2 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 700, col_mix(idleCol, actCol, c), 0, 0, ALIGN_LEFT); if (sp[t] > 0.01f) { gfx_opacity_push(sp[t]); spinner(x + ws[t] - 30, ty + th / 2, 10); gfx_opacity_pop(); } x += ws[t] + 10; }
     gfx_clip_pop(); }
   if (lastTab != activeTab) { dir = activeTab > lastTab ? 1 : -1; if (lastTab >= 0) { tween_set(&listA, 0); tween_to(&listA, 1, 0.32f, EASE_WEB); } else tween_set(&listA, 1); lastTab = activeTab; } tween_tick(&listA, phDt);
-  /* the chosen addon's (or preferred language's) streams — preferred audio streams sorted first */
+  /* the chosen addon's (or smart filter's) streams — preferred audio streams sorted first, or by user sort mode */
   float top = ty + th + 22, bot = SB_H - INS_B - 22;
   gfx_clip_push(0, top, SB_W, bot - top); ph_drag(0, top, SB_W, bot - top, &S.v, 1); scroll_tick(&S.v);
   gfx_offset_push(dir * 80 * (1 - listA.v), 0); gfx_opacity_push(0.15f + 0.85f * listA.v);
@@ -145,9 +170,36 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
     if (S.only == -2 && pass == 1) break;
     for (int i = 0; i < S.n; i++) {
       if (S.only >= 0 && strcmp(S.s[i].addon, want) != 0) continue;
+      if (S.only == -3 && resCache[i] < 2160) continue;
+      if (S.only == -4 && resCache[i] != 1080) continue;
+      if (S.only == -5 && !cacCache[i]) continue;
       int isPref = (lmCache[i] & BEST_LM_PREF) != 0;
       if (pass == 0 ? !isPref : isPref) continue;
       ord[nord++] = i;
+    }
+  }
+  if (S.sortMode != 0 && nord > 1) {
+    double mbCache[MAXS];
+    for (int oi = 0; oi < nord; oi++) mbCache[ord[oi]] = best_stream_mb(&S.s[ord[oi]]);
+    for (int oi = 1; oi < nord; oi++) {
+      int idx = ord[oi], ir = resCache[idx], ic = cacCache[idx]; double im = mbCache[idx];
+      int j = oi - 1;
+      while (j >= 0) {
+        int jx = ord[j], before = 0;
+        if (S.sortMode == 1) {
+          if (ir != resCache[jx]) before = ir > resCache[jx];
+          else if (ic != cacCache[jx]) before = ic > cacCache[jx];
+          else before = im > mbCache[jx];
+        } else {
+          int ai = im > 0, aj = mbCache[jx] > 0;
+          if (ai != aj) before = ai > aj;
+          else if (ai && im != mbCache[jx]) before = im < mbCache[jx];
+          else before = ir > resCache[jx];
+        }
+        if (!before) break;
+        ord[j + 1] = ord[j]; j--;
+      }
+      ord[j + 1] = idx;
     }
   }
   int anyHere = nord > 0;
@@ -214,7 +266,7 @@ void ph_streams_show(const Item *it, const char *vid, const char *epLabel) { int
   if (!pick && sb_local_stream) { Stream ls; if (sb_local_stream(it->id, vid, &ls)) { app_play(&ls, it->type, it->id, vid, 0); return; } } /* a download of it (done, or coming in order): plays at once */
   dlMode = 0;
   if (S.tok) sb_streams_cancel(S.tok); if (!S.s) S.s = malloc(MAXS * sizeof(Stream));
-  S.it = *it; snprintf(S.vid, sizeof S.vid, "%s", vid); snprintf(S.ep, sizeof S.ep, "%s", epLabel ? epLabel : ""); S.n = 0; S.done = 0; S.pending = S.count = 0; memset(&S.v, 0, sizeof S.v); S.only = -1; S.best = -1; stPicked = 0; stHoldSkip = 1; stPop = -1; memset(rowAt, 0, sizeof rowAt); stFresh = 1;
+  S.it = *it; snprintf(S.vid, sizeof S.vid, "%s", vid); snprintf(S.ep, sizeof S.ep, "%s", epLabel ? epLabel : ""); S.n = 0; S.done = 0; S.pending = S.count = 0; memset(&S.v, 0, sizeof S.v); S.only = -1; S.sortMode = 0; S.best = -1; stPicked = 0; stHoldSkip = 1; stPop = -1; memset(rowAt, 0, sizeof rowAt); stFresh = 1;
   S.na = sb_stream_addons(it->type, vid, S.addons, 12);
   ph_sheet_open(&stSheet); S.tok = sb_streams_ex(it->type, vid, part, done, ans, NULL);
 }

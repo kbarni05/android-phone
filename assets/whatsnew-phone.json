@@ -1,32 +1,22 @@
 {
- "version": "1.2.0",
- "items": [
-  {
-   "icon": "wn_people",
-   "title": "Profiles",
-   "text": "Who's watching? Each person has their own library, Continue Watching and Trakt."
-  },
-  {
-   "icon": "tm_love",
-   "title": "For you",
-   "text": "Picks for you from what you love and like, with a mood to choose."
-  },
-  {
-   "icon": "pf_edit",
-   "title": "Arrange rows",
-   "text": "Hold a row's name on Home to move or hide it."
-  },
-  {
-   "icon": "g_bug",
-   "title": "Share logs",
-   "text": "Sent in one click from Settings › About, with a note if you like."
-  },
-  "And much more."
- ],
- "support": {
-  "title": "Thank you",
-  "message": "Thank you!",
-  "url": "https://ko-fi.com/simussu",
-  "github": "https://github.com/stremio-origin/android-phone"
- }
+  "version": "1.2.18",
+  "items": [
+    {
+      "icon": "st_play",
+      "title": "Smart Stream Filters & Sort",
+      "text": "Filter streams in one tap by 4K, 1080p, Instant/Cached, or your preferred audio language — and sort by Quality or Smallest size."
+    },
+    {
+      "icon": "ph_search",
+      "title": "Recent Searches & Type Filter",
+      "text": "Search now remembers your recent queries per profile with one-tap clear, plus instant All / Movies / Series filtering."
+    },
+    "And much more."
+  ],
+  "support": {
+    "title": "Thank you",
+    "message": "Thank you!",
+    "url": "https://ko-fi.com/simussu",
+    "github": "https://github.com/kbarni05/android-phone"
+  }
 }

@@ -82,6 +82,10 @@ enum { BEST_LM_PREF = 1, BEST_LM_DUAL = 2 };
 const char *best_pref_lang_code(char *out, size_t cap);
 const char *best_pref_lang_tag(char *out, size_t cap);
 int  best_lang_match(const Stream *s, char *badge, size_t cap);
+/* Quick stream metadata for smart filter chips & sorting */
+int    best_stream_res(const Stream *s);     /* 2160, 1440, 1080, 720, 480, or 0 */
+int    best_stream_cached(const Stream *s);  /* 1 if direct HTTP or cached debrid (not P2P / uncached) */
+double best_stream_mb(const Stream *s);      /* parsed file size in MB (0 if unknown) */
 void best_for_download_next(void);   /* the next best_choose is for a download: torrents by how surely they finish, not how fast they start */
 void best_cap_next(double mbps);       /* the next best_choose picks as if the line were no faster than this (downloads: a sensible size) */
 void best_limits_next(int maxRes, int hdr); /* the next choice only: no picture above maxRes (0: the device's), HDR allowed or not (-1: the device's) */
