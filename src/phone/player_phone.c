@@ -98,6 +98,20 @@ static void fmt(double t, char *o, size_t cap) { int s = (int)(t < 0 ? 0 : t); i
    words; before the picture runs (no copy of it yet) the plain glass it had */
 int ph_liquid_pic(float x, float y, float w, float h, float r, float press);
 static void pglass(float x, float y, float w, float h, float r, uint32_t live, uint32_t plain, int plainGlass, float press) {
+  if (ui_heroui()) {
+    (void)live; (void)plainGlass;
+    int isAcc = ((plain & 0xffffffu) == (ACC & 0xffffffu));
+    if (isAcc) {
+      gfx_shadow(x, y + 6, w, h, r, 24, col_alpha(ACC | 0xff000000u, 0.36f));
+      gfx_rrect_v(x, y, w, h, r, col_alpha(ACC2 | 0xff000000u, 0.96f), col_alpha(ACC | 0xff000000u, 0.96f));
+      gfx_ring(x, y, w, h, r, 1.2f, col_alpha(col_mix(ACC2 | 0xff000000u, WHITE_A(255), 0.35f), 0.7f));
+    } else {
+      gfx_shadow(x, y + 6, w, h, r, 24, BLACK_A(90));
+      gfx_rrect_v(x, y, w, h, r, RGBA(39, 39, 42, 232), RGBA(24, 24, 27, 238));
+      if (press > 0.01f) gfx_rrect(x, y, w, h, r, WHITE_A((int)(22 * press)));
+      gfx_ring(x, y, w, h, r, 1.2f, RGBA(82, 82, 91, 200));
+    }
+    return; }
   if (ui_solid_glass()) { (void)live; (void)plainGlass; (void)press; gfx_rrect(x, y, w, h, r, (plain & 0xffffffu) | 0xe8000000u); return; } /* (Display › Glass: solid panes) */
   if (ph_liquid_pic(x, y, w, h, r, press)) { if (live & 0xff000000u) gfx_rrect(x, y, w, h, r, live); return; }
   if (plainGlass) ph_glass(x, y, w, h, r, plain); else gfx_rrect(x, y, w, h, r, plain); }
