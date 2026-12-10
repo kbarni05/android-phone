@@ -1,25 +1,20 @@
 {
-  "version": "1.2.11",
+  "version": "1.2.12",
   "items": [
     {
-      "icon": "st_link",
-      "title": "Google Drive Sync QR & 1-Tap Pairing",
-      "text": "Show a native pairing QR code, paste a pairing link in 1 tap, or open the 60-second Google Drive setup wizard directly from Settings › Cloud sync."
+      "icon": "st_look",
+      "title": "Redesigned Settings Menu",
+      "text": "Rebuilt into 4 intuitive groups (Watch, Customize, Sync & Account, Support) with live value summaries on the main list and clear section headers inside every page."
     },
     {
-      "icon": "st_audio",
-      "title": "Volume Boost (100%–200%) & Finish Time",
-      "text": "Tap tactile Volume Boost steps right inside the Audio panel and see when your movie finishes ('Ends at HH:MM') right above the seek bar."
+      "icon": "st_subs",
+      "title": "Top-Level Subtitles, Audio & Night Comfort",
+      "text": "Reach Subtitles, Audio, Night & Comfort (with a live dimmer & warm-amber preview card!), and Content & Network in a single tap."
     },
     {
-      "icon": "ps_subs",
-      "title": "Clean HI / SDH Subtitles & Previous Line Jump",
-      "text": "Automatically strip [music], (sound effects) and speaker tags from subtitles, or jump straight back to the previous spoken line from Speed & Tools."
-    },
-    {
-      "icon": "set_play",
-      "title": "A–B Scene Loop & Warm Night Filter",
-      "text": "Loop any scene between A and B with seek-bar markers and turn on the Warm or Candle amber blue-light filter for comfortable late-night watching."
+      "icon": "st_sync",
+      "title": "Structured Cloud Sync & QR Pairing",
+      "text": "Clearly grouped into Quick Pairing & Setup, Manual Configuration, and Sync Actions with a live green status indicator."
     },
     "And much more."
   ],
