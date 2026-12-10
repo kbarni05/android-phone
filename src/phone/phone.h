@@ -184,6 +184,9 @@ int  cast_from_player(const Stream *s, const char *type, const char *id, const c
 
 /* ---- the platform's phone part ---- */
 float pplat_density(void);
+void  pplat_audio_mode(int mode);
+void  pplat_set_cache(int ms);
+void  pplat_net_stats(long long *bps, int *bufPct, int *cacheMs);
 void  pplat_insets(float *top, float *bottom);
 float pplat_keyboard(void);          /* the keyboard's height in pixels (0 = down) */
 extern float KB_H;                   /* the keyboard's height in units: what sits at the bottom rides above it */

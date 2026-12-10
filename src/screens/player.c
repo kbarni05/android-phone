@@ -41,6 +41,7 @@
 #include "core/best.h"
 #include "core/trailer.h"
 #include "core/tmdb.h"
+#include "core/credits.h"
 #include "core/audorig.h"
 #include "core/parental.h"
 #include "ui/glass.h"
@@ -4253,6 +4254,75 @@ int player_now(Item *it, char *vid, size_t vcap, const Stream **st) { if (!P.ope
   snprintf(it->id, sizeof it->id, "%s", P.id); snprintf(it->type, sizeof it->type, "%s", P.type); snprintf(it->name, sizeof it->name, "%s", P.name); snprintf(it->poster, sizeof it->poster, "%s", P.poster); snprintf(it->background, sizeof it->background, "%s", P.bg); snprintf(it->logo, sizeof it->logo, "%s", P.logo);
   snprintf(vid, vcap, "%s", P.vid[0] ? P.vid : P.id); *st = &P.st; return 1; }
 const char *player_title_id(void) { return P.id; }
+/* X-Ray: current episode/movie overview, rating, runtime, genres, and cast (TMDB credits with Cinemeta fallback) */
+void player_xray_info(char *epLine, size_t epCap, char *desc, size_t dCap, char *rating, size_t rCap, char *runtime, size_t rtCap, char *genres, size_t gCap) {
+  if (epCap) epLine[0] = 0; if (dCap) desc[0] = 0; if (rCap) rating[0] = 0; if (rtCap) runtime[0] = 0; if (gCap) genres[0] = 0;
+  if (!P.open) return;
+  if (epCap) {
+    if (P.season > 0 || P.episode > 0) {
+      if (P.season >= 0) snprintf(epLine, epCap, "S%d E%d%s%s", P.season, P.episode, P.epTitle[0] ? "  \xc2\xb7  " : "", P.epTitle);
+      else snprintf(epLine, epCap, "E%d%s%s", P.episode, P.epTitle[0] ? "  \xc2\xb7  " : "", P.epTitle);
+    } else if (P.year[0]) snprintf(epLine, epCap, "%s", P.year);
+  }
+  const char *ov = NULL;
+  if (P.videos && P.vid[0]) {
+    const cJSON *v; cJSON_ArrayForEach(v, P.videos) {
+      if (!strcmp(js_str(v, "id", ""), P.vid)) {
+        const char *o = js_str(v, "overview", js_str(v, "description", ""));
+        if (o && *o) ov = o;
+        break;
+      }
+    }
+  }
+  if ((!ov || !*ov) && P.meta) ov = js_str(P.meta, "description", js_str(P.meta, "overview", ""));
+  if (dCap && ov && *ov) snprintf(desc, dCap, "%s", ov);
+  if (rCap && P.meta) { const char *ir = js_str(P.meta, "imdbRating", ""); if (ir && *ir && strcmp(ir, "N/A")) snprintf(rating, rCap, "%s", ir); }
+  if (rtCap) {
+    double dn = dur();
+    if (dn >= 60) { int m = (int)((dn + 30) / 60); if (m >= 60) snprintf(runtime, rtCap, "%dh %dm", m / 60, m % 60); else snprintf(runtime, rtCap, "%d min", m); }
+    else if (P.meta) { const char *rt = js_str(P.meta, "runtime", ""); if (rt && *rt) snprintf(runtime, rtCap, "%s", rt); }
+  }
+  if (gCap) {
+    const cJSON *ga = P.meta ? js_arr(P.meta, "genres") : NULL;
+    if (ga && cJSON_GetArraySize(ga) > 0) {
+      size_t o = 0; int k = 0; const cJSON *g;
+      cJSON_ArrayForEach(g, ga) {
+        if (!cJSON_IsString(g) || !g->valuestring[0] || k >= 3) continue;
+        o += (size_t)snprintf(genres + o, gCap - o, "%s%s", k ? "  \xc2\xb7  " : "", T(g->valuestring));
+        if (o >= gCap) break;
+        k++;
+      }
+    } else if (P.genre[0]) snprintf(genres, gCap, "%s", T(P.genre));
+  }
+}
+int player_xray_cast(int max, char (*names)[96], char (*roles)[96], char (*imgs)[300], int *kinds) {
+  if (!P.open || P.isTrailer || live_title() || !P.id[0] || max <= 0) return 0;
+  const Credit *c = NULL; int n = credits_get(P.type, P.id, &c);
+  if (n > 0 && c) {
+    int k = 0;
+    for (int i = 0; i < n && k < max; i++) {
+      if (!c[i].name[0]) continue;
+      int dup = 0; for (int j = 0; j < k && !dup; j++) dup = !strcmp(names[j], c[i].name);
+      if (dup) continue;
+      snprintf(names[k], 96, "%s", c[i].name);
+      if (c[i].role[0]) snprintf(roles[k], 96, "%s", c[i].role);
+      else snprintf(roles[k], 96, "%s", c[i].kind == CRED_DIRECTOR ? T("Director") : c[i].kind == CRED_WRITER ? T("Writer") : "");
+      snprintf(imgs[k], 300, "%s", c[i].img);
+      kinds[k] = c[i].kind;
+      k++;
+    }
+    return k;
+  }
+  if (n < 0) return -1; /* TMDB credits still loading asynchronously */
+  int k = 0;
+  if (P.meta) {
+    const cJSON *dr = js_arr(P.meta, "director"), *e;
+    if (dr) cJSON_ArrayForEach(e, dr) { if (k >= max || k >= 1 || !cJSON_IsString(e) || !e->valuestring[0]) continue; snprintf(names[k], 96, "%s", e->valuestring); snprintf(roles[k], 96, "%s", T("Director")); imgs[k][0] = 0; kinds[k] = CRED_DIRECTOR; k++; }
+    const cJSON *ca = js_arr(P.meta, "cast");
+    if (ca) cJSON_ArrayForEach(e, ca) { if (k >= max || !cJSON_IsString(e) || !e->valuestring[0]) continue; snprintf(names[k], 96, "%s", e->valuestring); roles[k][0] = 0; imgs[k][0] = 0; kinds[k] = CRED_CAST; k++; }
+  }
+  return k;
+}
 int player_torrent(void) { return P.open && (P.isP2p || P.resolving); } /* the engine is the film's now */
 int player_choosing(void) { return P.open && !P.isTrailer && !P.st.url[0]; } /* a title whose stream is still being chosen */
 /* the line under the title: S1 E2 · its name for an episode, else the year and the genre */

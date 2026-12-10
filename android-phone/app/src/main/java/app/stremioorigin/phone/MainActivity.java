@@ -473,6 +473,9 @@ public class MainActivity extends SDLActivity {
     public static String vError() { return VideoPlane.error(); }
     public static String[] vTracks(int type) { return VideoPlane.tracks(type); }
     public static void vSelect(int type, int idx) { VideoPlane.select(type, idx); }
+    public static void vAudioMode(int mode) { VideoPlane.setAudioMode(mode); }
+    public static void vSetCache(int ms) { VideoPlane.setCacheMs(ms); }
+    public static long[] vNetStats() { return VideoPlane.netStats(); }
 
     public static float density() {
         MainActivity a = self;

@@ -107,7 +107,7 @@ static void sw_row(float y, const char *label, const char *sub, const char *key,
 /* a choice among options: a sheet */
 static const char *chKeys[32]; static const Opt *chOpts[32]; static int chN[32], nch;
 static double arPickAt; /* the Arabic font being picked (its list up, or just picked): the preview's line in Arabic */
-static void ch_pick(int i) { if (i < 0 || i >= S.pickN) return; store_set(chKeys[S.pickKey], S.pickOpts[i].v); if (!strcmp(chKeys[S.pickKey], "p2pTcpOnly")) { extern void p2p_connections_changed(void); p2p_connections_changed(); } if (!strcmp(chKeys[S.pickKey], "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(S.pickOpts[i].v, "orig") ? "true" : "false"); /* (kept for older TVs and builds) */ if (!strcmp(chKeys[S.pickKey], "subsFontAr")) arPickAt = app_now(); if (!strcmp(chKeys[S.pickKey], "dlMaxRes") || !strcmp(chKeys[S.pickKey], "dlRate")) store_set("dlQuality", "custom"); /* (a choice of its own: the profile is theirs) */ if (!strcmp(chKeys[S.pickKey], "accent")) accent_apply(); if (!strcmp(chKeys[S.pickKey], "uiScale")) { extern void phone_relayout(void); phone_relayout(); } if (!strcmp(chKeys[S.pickKey], "uiTextSize")) phone_text_scale_changed(); }
+static void ch_pick(int i) { if (i < 0 || i >= S.pickN) return; store_set(chKeys[S.pickKey], S.pickOpts[i].v); if (!strcmp(chKeys[S.pickKey], "p2pTcpOnly")) { extern void p2p_connections_changed(void); p2p_connections_changed(); } if (!strcmp(chKeys[S.pickKey], "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(S.pickOpts[i].v, "orig") ? "true" : "false"); /* (kept for older TVs and builds) */ if (!strcmp(chKeys[S.pickKey], "subsFontAr")) arPickAt = app_now(); if (!strcmp(chKeys[S.pickKey], "dlMaxRes") || !strcmp(chKeys[S.pickKey], "dlRate")) store_set("dlQuality", "custom"); /* (a choice of its own: the profile is theirs) */ if (!strcmp(chKeys[S.pickKey], "accent")) accent_apply(); if (!strcmp(chKeys[S.pickKey], "uiScale")) { extern void phone_relayout(void); phone_relayout(); } if (!strcmp(chKeys[S.pickKey], "uiTextSize")) phone_text_scale_changed(); if (!strcmp(chKeys[S.pickKey], "audioMode")) { const char *am = S.pickOpts[i].v; pplat_audio_mode(!strcmp(am, "night") ? 2 : !strcmp(am, "dialogue") ? 1 : 0); } if (!strcmp(chKeys[S.pickKey], "netCacheMs")) { const char *cm = S.pickOpts[i].v; pplat_set_cache(!strcmp(cm, "auto") ? 0 : atoi(cm)); } }
 #define AR_SAMPLE "\xd9\x85\xd8\xb1\xd8\xad\xd8\xa8\xd8\xa7" /* (the Arabic fonts' sample, the same word everywhere: مرحبا) */
 static int font_wt(const char *key, const char *v, int w) { if (!strcmp(key, "subsFont")) return text_sub_weight(w, atoi(v), 0); if (!strcmp(key, "subsFontAr")) return text_sub_weight(w, 0, atoi(v)); return w; } /* a font's own name drawn in it */
 void choices_weights(const int *wt, int n); int choices_up(void);
@@ -638,7 +638,11 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         static const Opt ATO[] = { { "10", "10s" }, { "15", "15s" }, { "20", "20s" }, { "30", "30s" }, { "45", "45s" }, { "60", "60s" } };
         static const Opt UPO[] = { { "14", "14 days" }, { "30", "30 days" }, { "60", "60 days" }, { "90", "90 days" } };
         static const Opt MSO[] = { { "auto", "Auto" }, { "addon", "Installed addon (AIOMetadata)" }, { "tmdb", "Local TMDB (no addon needed)" } };
-        grp(y, 10);
+        static const Opt AMO[] = { { "off", "Normal" }, { "dialogue", "Dialogue Boost" }, { "night", "Night Audio" } };
+        static const Opt NCO2[] = { { "auto", "Smart (Auto)" }, { "1500", "1.5 s (Low latency)" }, { "3000", "3 s (Balanced)" }, { "5000", "5 s (Generous)" }, { "8000", "8 s (Maximum)" } };
+        grp(y, 12);
+        ch_row(y, T("Sound mode"), NULL, "audioMode", AMO, N(AMO), "off"); y += RH;
+        ch_row(y, T("Buffer read-ahead"), NULL, "netCacheMs", NCO2, N(NCO2), "auto"); y += RH;
         ch_row(y, T("Sleep timer"), NULL, "sleepTimer", SLPO, N(SLPO), "0"); y += RH;
         ch_row(y, T("Mark watched at"), NULL, "watchedPct", WPO, N(WPO), "90"); y += RH;
         ch_row(y, T("Next episode countdown"), NULL, "nextCountdown", NCO, N(NCO), "10"); y += RH;

@@ -45,6 +45,8 @@ extern int player_tray_ntabs(void); extern const char *player_tray_tabname(int i
 extern int player_tray_ncols(void); extern const char *player_tray_coltitle(int c); extern const char *player_tray_colvalue(int c); extern int player_tray_count(int c);
 extern int player_tray_item(int c, int i, const char **lb, const char **sub, const char **vl, const char **thumb, int *on, int *spin, int *tool); extern void player_tray_pick(int c, int i);
 extern int player_src_count(void); extern int player_src_detail(int i, char *info, size_t cap, const char **addon, double *size); extern int player_src_row(int i, const char **name, const char **title, int *on, int *open); extern void player_src_pick(int i);
+extern void player_xray_info(char *epLine, size_t epCap, char *desc, size_t dCap, char *rating, size_t rCap, char *runtime, size_t rtCap, char *genres, size_t gCap);
+extern int  player_xray_cast(int max, char (*names)[96], char (*roles)[96], char (*imgs)[300], int *kinds);
 float pplat_brightness(float set); float pplat_volume(float set); void pplat_rate(float r); void pplat_haptic(void);
 
 /* ---- what can be tapped this frame (the last one registered wins) ---- */
@@ -58,7 +60,7 @@ static int phit_at(float x, float y) { for (int i = nhit - 1; i >= 0; i--) { PHi
 #include "core/seekprev.h"
 static void prev_pic(double t, float cx, float bottom, float a); static void prev_focus(void); static int prev_strip(double t, double from, int showDelta, float a); static Tween seekK; static double seekStartAt; static double stripT = -1, stripFrom; static int stripDelta; /* (seek previews, below; when this seek began: the hint shows a moment, then goes) */
 static Tween uiA, lockA, bubA, lvlA, jumpA, panA; static int locked, lvlKind, jumpDir, jumps, panel; static float lvl, scrubT; static double lockShownAt, jumpAt, hideAt;
-static SbRect pillR[10], orgR; static int shownKind, srcF = -1, infoRow = -1; static Tween infoA; static double downAt; /* pillR: where each pill was drawn (a panel grows from it); srcF: the addon shown (-1 all); infoRow: the stream whose details are up */
+static SbRect pillR[12], orgR; static int shownKind, srcF = -1, infoRow = -1; static Tween infoA; static double downAt; /* pillR: where each pill was drawn (a panel grows from it); srcF: the addon shown (-1 all); infoRow: the stream whose details are up */
 static struct { float x, y, w, h; int i; } holds[64]; static int nholds;
 static Scroll panV, panV2, tabV; static float splitX = -1; static Scroll *dragV; /* panV2: the right one of two lists side by side (each scrolls on its own); splitX: where they part */ static float speed = 1; static int subStyle; /* the subtitles' "Sync & style" tab */
 static int seekHeld; static Tween seekDim; /* the film paused by a seek (to play on once it lands), the shade over it meanwhile */
@@ -189,6 +191,7 @@ static void a_panel(int kind, int b) { (void)b; if (panel == kind) { a_back(0, 0
   tween_to(&panA, 1, 0.36f, EASE_WEB); keep(); }
 static const float SPEEDS[6] = { 0.5f, 0.75f, 1, 1.25f, 1.5f, 2 };
 static void a_speed(int i, int b) { (void)b; speed = SPEEDS[i]; pplat_rate(speed); }
+static void a_audmode(int m, int b) { (void)b; store_set("audioMode", m == 2 ? "night" : m == 1 ? "dialogue" : "off"); pplat_audio_mode(m); pplat_haptic_k(HK_PICK, 0.7f); keep(); }
 static void a_tab(int i, int b) { (void)b; if (i < 0) subStyle = 1; else { subStyle = 0; player_tray_set_tab(i); } panV.pos = 0; panV2.pos = 0; }
 static void a_item(int c, int i) { player_tray_pick(c, i); keep(); if (player_tray_kind() == 3 || player_tray_kind() == 4) return; if (player_tray_kind() != 5 && panel == 1) {} }
 static void a_src(int i, int b) { (void)b; player_src_pick(i); }
@@ -459,6 +462,137 @@ static void td_tick(float pw) { float dt = phDt > 0.05f ? 0.05f : phDt;
     if (hypotf(TD.ox, TD.oy) < 0.4f && hypotf(TD.vx, TD.vy) < 6) { TD.on = 0; TD.ox = TD.oy = TD.vx = TD.vy = 0; } }
   else if (TD.on == 3) { TD.vx *= 1 + 1.6f * dt; TD.vy *= 1 + 1.6f * dt; TD.ox += TD.vx * dt; TD.oy += TD.vy * dt; /* away, a little faster as it goes */
     if (app_now() - TD.flyAt > 0.3) { TD.on = 0; TD.ox = TD.oy = TD.vx = TD.vy = 0; a_back(0, 0); tween_set(&panA, 0); } } (void)pw; }
+/* X-Ray panel (kind == 10): episode/movie overview, rating/runtime pills, and cast portraits */
+static void xray_initials(const char *name, char *out, size_t cap) {
+  out[0] = 0; if (!name || !*name) return;
+  const char *p = name; while (*p == ' ') p++;
+  size_t o = 0; if (*p && o + 1 < cap) out[o++] = (char)((*p >= 'a' && *p <= 'z') ? *p - 32 : *p);
+  const char *sp = strrchr(p, ' '); if (sp && sp[1] && o + 1 < cap) out[o++] = (char)((sp[1] >= 'a' && sp[1] <= 'z') ? sp[1] - 32 : sp[1]);
+  out[o] = 0;
+}
+static float xray_panel_draw(float x, float y, float w, float lt) {
+  static char epLine[180], desc[1200], rating[24], runtime[40], genres[180];
+  player_xray_info(epLine, sizeof epLine, desc, sizeof desc, rating, sizeof rating, runtime, sizeof runtime, genres, sizeof genres);
+  const char *nm = player_name();
+  int tPx = ph_font_px(32), epPx = ph_font_px(25), dPx = ph_font_px(25), mPx = ph_font_px(21);
+  float tLh = text_line_height(tPx) + 2, dLh = text_line_height(dPx) + 6;
+  int nNm = nm && *nm ? text_wrap_count(nm, w - 56, 2, tPx, 800, -0.2f) : 0;
+  int nDesc = desc[0] ? text_wrap_count(desc, w - 56, 8, dPx, 500, 0) : 0;
+  int hasMeta = rating[0] || runtime[0] || genres[0];
+  float cardH = 26 + nNm * tLh + (epLine[0] ? text_line_height(epPx) + 10 : 0) + (hasMeta ? 52 : 0) + (nDesc ? 12 + nDesc * dLh : 0) + 26;
+  if (y + cardH > lt - 20 && y < SB_H) {
+    gfx_rrect(x, y, w, cardH, 24, WHITE_A(10));
+    gfx_rrect_v(x, y, w, cardH, 24, WHITE_A(10), WHITE_A(0));
+    gfx_ring(x, y, w, cardH, 24, 1.2f, WHITE_A(26));
+    float cy = y + 26;
+    if (nNm) { text_draw_wrapped(nm, x + 28, cy, w - 56, 2, tPx, 800, WHITE_A(252), -0.2f, ALIGN_START, tLh); cy += nNm * tLh + 4; }
+    if (epLine[0]) { text_draw(epLine, x + 28, cy, epPx, 700, ACC2, 0, w - 56, ALIGN_START); cy += text_line_height(epPx) + 12; }
+    if (hasMeta) {
+      float mx = x + 28, ph2 = 38;
+      if (rating[0]) {
+        float rw = 22 + 8 + text_width(rating, mPx, 800, 0) + 28;
+        gfx_rrect(mx, cy, rw, ph2, ph2 / 2, RGBA(245, 197, 24, 38));
+        gfx_ring(mx, cy, rw, ph2, ph2 / 2, 1, RGBA(245, 197, 24, 130));
+        icon_draw("star", mx + 12, cy + ph2 / 2 - 10, 20, RGB(0xf5, 0xc5, 0x18));
+        text_draw(rating, mx + 36, cy + ph2 / 2 - text_line_height(mPx) / 2.0f, mPx, 800, RGB(0xf8, 0xd5, 0x52), 0, 0, ALIGN_LEFT);
+        mx += rw + 10;
+      }
+      if (runtime[0]) {
+        float rw = text_width(runtime, mPx, 700, 0) + 28;
+        if (mx + rw < x + w - 24) {
+          gfx_rrect(mx, cy, rw, ph2, ph2 / 2, WHITE_A(14));
+          gfx_ring(mx, cy, rw, ph2, ph2 / 2, 1, WHITE_A(30));
+          text_draw(runtime, mx + rw / 2, cy + ph2 / 2 - text_line_height(mPx) / 2.0f, mPx, 700, WHITE_A(228), 0, 0, ALIGN_CENTER);
+          mx += rw + 10;
+        }
+      }
+      if (genres[0] && mx < x + w - 120) {
+        float maxG = x + w - 28 - mx, gw2 = fminf(text_width(genres, mPx, 600, 0) + 26, maxG);
+        gfx_rrect(mx, cy, gw2, ph2, ph2 / 2, WHITE_A(10));
+        gfx_ring(mx, cy, gw2, ph2, ph2 / 2, 1, WHITE_A(22));
+        text_draw(genres, mx + 13, cy + ph2 / 2 - text_line_height(mPx) / 2.0f, mPx, 600, WHITE_A(195), 0, gw2 - 26, ALIGN_START);
+      }
+      cy += 50;
+    }
+    if (nDesc) text_draw_wrapped(desc, x + 28, cy + 4, w - 56, 8, dPx, 500, WHITE_A(218), 0, ALIGN_START, dLh);
+  }
+  y += cardH + 22;
+  /* Cast & Crew section */
+  static char cNames[12][96], cRoles[12][96], cImgs[12][300]; static int cKinds[12];
+  int nc = player_xray_cast(12, cNames, cRoles, cImgs, cKinds);
+  if (y + 54 > lt - 20 && y < SB_H) {
+    text_draw(T("Cast"), x + 10, y + 6, ph_font_px(24), 800, ACC2, 1.2f, w - 120, ALIGN_START);
+    if (nc > 0) {
+      char cnt[12]; snprintf(cnt, sizeof cnt, "%d", nc);
+      float cw2 = text_width(cnt, 20, 800, 0) + 22, ch2 = 30, cx2 = x + w - 8 - cw2;
+      gfx_rrect(cx2, y + 4, cw2, ch2, ch2 / 2, col_alpha(ACC, 0.24f));
+      gfx_ring(cx2, y + 4, cw2, ch2, ch2 / 2, 1, col_alpha(ACC2, 0.55f));
+      text_draw(cnt, cx2 + cw2 / 2, y + 4 + ch2 / 2 - text_line_height(20) / 2.0f, 20, 800, ACC2, 0, 0, ALIGN_CENTER);
+    }
+    gfx_rect(x + 8, y + 44, w - 16, 1, WHITE_A(22));
+  }
+  y += 58;
+  if (nc < 0) { spinner(x + w / 2, y + 42, 18); return y + 96; }
+  if (nc == 0) { text_draw(T("No cast information available"), x + 14, y + 12, ph_font_px(24), 500, WHITE_A(150), 0, w - 28, ALIGN_START); return y + 64; }
+  int cols = w >= 780 ? 2 : 1;
+  float gap = 12, cw = (w - (cols - 1) * gap) / cols, rh = 104;
+  int nmPx = ph_font_px(26), rlPx = ph_font_px(22);
+  for (int i = 0; i < nc; i++) {
+    int col = i % cols, row = i / cols;
+    float cx = x + col * (cw + gap), cy = y + row * (rh + gap);
+    if (cy + rh > lt - 20 && cy < SB_H) {
+      gfx_rrect(cx, cy, cw, rh, 20, WHITE_A(10));
+      gfx_ring(cx, cy, cw, rh, 20, 1, WHITE_A(22));
+      float d = 72, ax = cx + 16, ay = cy + (rh - d) / 2;
+      GLuint tex = cImgs[i][0] ? img_get_shaped(cImgs[i], (int)d, (int)d, (int)(d / 2), 2) : 0;
+      if (tex) { ph_picture(tex, ax, ay, d, d, d / 2, WHITE_A(255)); }
+      else {
+        gfx_circle(ax + d / 2, ay + d / 2, d / 2, col_alpha(ACC, 0.24f));
+        char ini[4]; xray_initials(cNames[i], ini, sizeof ini);
+        text_draw(ini, ax + d / 2, ay + d / 2 - text_line_height(24) / 2.0f, 24, 800, ACC2, 0, 0, ALIGN_CENTER);
+      }
+      gfx_ring(ax, ay, d, d, d / 2, 1.2f, WHITE_A(44));
+      float tx = ax + d + 16, tw = cw - (tx - cx) - 18;
+      float l1 = text_line_height(nmPx), l2 = cRoles[i][0] ? text_line_height(rlPx) + 4 : 0;
+      float ty = cy + (rh - l1 - l2) / 2;
+      text_draw(cNames[i], tx, ty, nmPx, 700, WHITE_A(248), 0, tw, ALIGN_START);
+      if (cRoles[i][0]) text_draw(cRoles[i], tx, ty + l1 + 4, rlPx, 600, cKinds[i] != 0 ? ACC2 : WHITE_A(162), 0, tw, ALIGN_START);
+    }
+  }
+  int nrows = (nc + cols - 1) / cols;
+  return y + nrows * (rh + gap) + 12;
+}
+static float audio_mode_draw(float x, float y, float w) {
+  y += 16;
+  text_draw(T("Sound mode"), x + 10, y + 6, ph_font_px(24), 800, ACC2, 1.2f, w - 24, ALIGN_START);
+  gfx_rect(x + 8, y + 44, w - 16, 1, WHITE_A(22));
+  y += 58;
+  const char *am = store_get("audioMode", "off");
+  int cur = !strcmp(am, "night") ? 2 : !strcmp(am, "dialogue") ? 1 : 0;
+  static Tween amSeg; static int amSeen;
+  if (!amSeen) { tween_set(&amSeg, (float)cur); amSeen = 1; } else tween_to(&amSeg, (float)cur, 0.28f, EASE_WEB);
+  tween_tick(&amSeg, phDt);
+  float sh = 74, sw = w / 3.0f;
+  gfx_rrect(x, y, w, sh, sh / 2, WHITE_A(12));
+  gfx_ring(x, y, w, sh, sh / 2, 1.2f, WHITE_A(28));
+  float px = x + 3 + amSeg.v * sw, pw = sw - 6;
+  gfx_shadow(px, y + 6, pw, sh - 6, (sh - 6) / 2, 12, BLACK_A(80));
+  gfx_rrect(px, y + 3, pw, sh - 6, (sh - 6) / 2, col_alpha(ACC, 0.90f));
+  gfx_rrect_v(px, y + 3, pw, sh - 6, (sh - 6) / 2, WHITE_A(44), WHITE_A(0));
+  gfx_ring(px, y + 3, pw, sh - 6, (sh - 6) / 2, 1.2f, WHITE_A(80));
+  const char *lbls[3] = { T("Normal"), T("Dialogue"), T("Night") };
+  int fpx = ph_font_px(25);
+  for (int i = 0; i < 3; i++) {
+    float cx = x + i * sw, k = clampf(1 - fabsf(amSeg.v - (float)i), 0, 1);
+    text_draw(lbls[i], cx + sw / 2, y + sh / 2 - text_line_height(fpx) / 2.0f, fpx, 800, col_mix(WHITE_A(220), ACC_FG, k), 0, sw - 16, ALIGN_CENTER);
+    phit(cx, y, sw, sh, a_audmode, i, 0);
+  }
+  y += sh + 14;
+  const char *hint = cur == 2 ? T("Reduces loud bass & explosions while keeping voices clear") : cur == 1 ? T("Boosts vocal frequencies for clearer speech") : T("Original untouched audio output");
+  int hpx = ph_font_px(22);
+  int nl = text_draw_wrapped(hint, x + 12, y, w - 24, 2, hpx, 500, WHITE_A(155), 0, ALIGN_START, text_line_height(hpx) + 4);
+  return y + nl * (text_line_height(hpx) + 4) + 12;
+}
 static void panel_draw(void) {
   float a = panA.v; if (a <= 0.01f) return; int kind = panel ? panel : shownKind;
   td_tick(SB_W * 0.52f > 1200 ? 1200 : SB_W * 0.52f); float pull = TD.on ? td_pull(SB_W * 0.52f > 1200 ? 1200 : SB_W * 0.52f) : 0, fly = TD.on == 3 ? clampf((float)((app_now() - TD.flyAt) / 0.3), 0, 1) : 0;
@@ -471,13 +605,13 @@ static void panel_draw(void) {
   gfx_opacity_push(clampf(a * 3, 0, 1)); gr += trad; gfx_shadow(gx, gy + 10 + 20 * pull, gw, gh, gr, 40 + 30 * pull, BLACK_A((int)(110 + 50 * pull))); pglass(gx, gy, gw, gh, gr, RGBA(14, 12, 20, 168), RGBA(16, 14, 24, 170), 1, 0); /* (a tray: darker, its lists read over any picture) */ gfx_opacity_pop(); /* glass: the film blurred behind it */
   gfx_clip_push(gx, gy, gw, gh); gfx_opacity_push(clampf((a - 0.45f) / 0.55f, 0, 1));
   phit(px, py, pw, ph, a_keep, 0, 0); /* the panel itself: taps on it do not reach the picture */
-  int tk = player_tray_kind(); const char *title = kind == 9 ? T("Channels") : kind == 6 ? T("Speed") : kind == 2 ? T("Sources") : (kind == 3 || kind == 4) ? T("Audio & subtitles") : tk == 5 ? player_tray_title() : T("Episodes");
+  int tk = player_tray_kind(); const char *title = kind == 10 ? T("Info & Cast") : kind == 9 ? T("Channels") : kind == 6 ? T("Speed") : kind == 2 ? T("Sources") : (kind == 3 || kind == 4) ? T("Audio & subtitles") : tk == 5 ? player_tray_title() : T("Episodes");
   float tx = px + 36; if (tk == 5) { circle(px + 72, py + 70, 42, "ph_back", 0, a_epback, 0); tx = px + 130; }
-  else if (kind == 3 || kind == 4) {
+  else if (kind == 3 || kind == 4 || kind == 10) {
     float icx = px + 62, icy = py + 70;
     gfx_circle(icx, icy, 28, col_alpha(ACC, 0.24f));
     gfx_ring(icx - 28, icy - 28, 56, 56, 28, 1.2f, col_alpha(ACC2, 0.58f));
-    icon_draw(tk == 4 ? "p_cc" : "p_spk", icx - 15, icy - 15, 30, ACC2);
+    icon_draw(kind == 10 ? "info" : tk == 4 ? "p_cc" : "p_spk", icx - 15, icy - 15, 30, ACC2);
     tx = px + 106;
   }
   text_draw(title, tx, py + 70 - text_line_height(40) / 2.0f, 40, 800, WHITE_A(250), -0.3f, pw - (tx - px) - 120, ALIGN_START);
@@ -509,14 +643,15 @@ static void panel_draw(void) {
       gfx_rrect(x0 + tX.v, top, tW.v, 66, 33, col_alpha(ACC, 0.88f)); gfx_rrect_v(x0 + tX.v, top, tW.v, 66, 33, WHITE_A(44), WHITE_A(0)); gfx_ring(x0 + tX.v, top, tW.v, 66, 33, 1.2f, WHITE_A(80)); } /* the lit pill glides to the tab chosen */
     x = x0; for (int i = 0; i < nt; i++) { float c = onW > 0 ? clampf(1 - fabsf((x - x0) - tX.v) / (tw[i] > 1 ? tw[i] : 1), 0, 1) : 0; text_draw(tn[i], x + tw[i] / 2, top + 33 - text_line_height(28) / 2.0f, 28, 700, col_mix(WHITE_A(220), ACC_FG, c), 0, 0, ALIGN_CENTER); x += tw[i] + 12; }
     gfx_clip_pop(); tabV.max = tot + 56 - pw; scroll_tick(&tabV); top += 88; }
-  if (kind == 3 || kind == 4) { gfx_rect(px + 28, top - 8, pw - 56, 1, WHITE_A(20)); }
+  if (kind == 3 || kind == 4 || kind == 10) { gfx_rect(px + 28, top - 8, pw - 56, 1, WHITE_A(20)); }
   if (tk == 2 || tk == 5) top = src_chips(px, top, pw);
   float lt = top, lh = py + ph - 24 - lt, x = px + 22, w = pw - 44; gfx_clip_push(px, lt, pw, lh); scroll_tick(&panV); scroll_tick(&panV2); hcY0 = lt; hcY1 = lt + lh;
   { static int lastKey = -1, dir = 1; static Tween navA; int key = kind * 100000 + tk * 1000 + (tk == 4 || tk == 1 ? player_tray_tab() * 10 : 0) + subStyle;
     if (key != lastKey) { dir = key > lastKey ? 1 : -1; if (lastKey >= 0 && panA.v > 0.5f) { tween_set(&navA, 0); tween_to(&navA, 1, 0.3f, EASE_WEB); } else tween_set(&navA, 1); lastKey = key; }
     tween_tick(&navA, phDt); gfx_offset_push(dir * (1 - navA.v) * 70, 0); gfx_opacity_push(0.15f + 0.85f * navA.v); } /* the new list comes in from its side */
   float y = lt - panV.pos; int two = 0; splitX = -1;
-  if (kind == 6) {
+  if (kind == 10) { y = xray_panel_draw(x, y, w, lt); }
+  else if (kind == 6) {
     for (int i = 0; i < 6; i++) { char l[16]; snprintf(l, sizeof l, "%g\xc3\x97", SPEEDS[i]); y += row_item(x, y, w, i == 2 ? T("Normal") : l, NULL, i == 2 ? l : NULL, fabsf(speed - SPEEDS[i]) < 0.01f, 0, a_speed, i, 0); }
     { /* (v1.2.3 quick tools: Sleep timer, Instant replay, Scene bookmark, Night dimmer) */
       int epEnd = 0, sm = player_sleep_status(&epEnd); char sl[48] = "";
@@ -546,7 +681,7 @@ static void panel_draw(void) {
       if (l >= 0) { float y0 = col_draw(l, x, lt - panV.pos, cw, lt), y1 = col_draw(r, x + cw + 16, lt - panV2.pos, cw, lt); /* each scrolls on its own */
         panV.max = y0 + panV.pos - (lt + lh) + 20; panV2.max = y1 + panV2.pos - (lt + lh) + 20; two = 1; splitX = x + cw + 8; }
       else y = col_draw(0, x, y, w, lt); }
-    else for (int c = nc ? 0 : -1; c < (nc ? nc : 0); c++) y = col_draw(c, x, y, w, lt); }
+    else { for (int c = nc ? 0 : -1; c < (nc ? nc : 0); c++) y = col_draw(c, x, y, w, lt); if (tk == 3) y = audio_mode_draw(x, y, w); } }
   if (!two) { panV.max = y + panV.pos - (lt + lh) + 20; panV2.pos = 0; } gfx_opacity_pop(); gfx_offset_pop(); gfx_clip_pop(); hcY0 = -1e9f; hcY1 = 1e9f;
   info_draw(px, py, pw, ph);
   gfx_opacity_pop(); gfx_clip_pop(); gfx_opacity_pop(); gfx_scale_pop(); gfx_offset_pop();
@@ -752,16 +887,17 @@ void phone_player_draw(void) {
     if (G.mode == 4 && !lv && !stripped) { char bt[24]; fmt(t, bt, sizeof bt); float w = text_width(bt, 34, 800, 0) + 44, bx = clampf(x0 + bw * pd - w / 2, 20, SB_W - 20 - w); pglass(bx, by - 112, w, 64, 32, BLACK_A(100), BLACK_A(190), 0, 0); gfx_ring(bx, by - 112, w, 64, 32, 1.5f, WHITE_A(60)); text_draw(bt, bx + w / 2, by - 80 - text_line_height(34) / 2.0f, 34, 800, WHITE_A(250), 0, 0, ALIGN_CENTER); }
     /* the pills */
     gfx_opacity_push(1 - seekK.v);
-    { const char *L[7]; const char *I[7]; int K[7], n = 0; int tr2 = player_is_trailer(); /* the next episode first; each says what it holds: the speed as a number, the subtitles' language */
+    { const char *L[8]; const char *I[8]; int K[8], n = 0; int tr2 = player_is_trailer(); /* the next episode first; each says what it holds: the speed as a number, the subtitles' language */
       { extern int player_live_channel(void); if (player_live_channel() && live_catalogs() > 0) { L[n] = T("Channels"); I[n] = "wn_live"; K[n++] = 9; } } /* a channel: the others, to switch */
       if (player_has_next()) { L[n] = NULL; I[n] = "p_next"; K[n++] = 7; }
       if (player_has_eps()) { L[n] = NULL; I[n] = "p_eps"; K[n++] = 1; }
+      if (!tr2 && !lv) { L[n] = NULL; I[n] = "info"; K[n++] = 10; } /* X-Ray: episode info & cast */
       L[n] = NULL; I[n] = "p_cc/p_spk"; K[n++] = 4; /* subtitles and sound: both inside */
       if (!tr2) { L[n] = NULL; I[n] = "p_src"; K[n++] = 2; }
       static char sp[16]; snprintf(sp, sizeof sp, "%g\xc3\x97", speed); if (!lv) { L[n] = sp; I[n] = NULL; K[n++] = 6; } /* (a live broadcast: no speed) */
       { static char an[64]; const char *m = player_aspect(); snprintf(an, sizeof an, "%s", !strcmp(m, "fill") ? T("Fill the screen") : !strcmp(m, "zoom") ? T("Zoom") : T("Original")); tween_to(&aspK, app_now() - aspAt < 1.6 ? 1 : 0, app_now() - aspAt < 1.6 ? 0.3f : 0.35f, EASE_WEB); tween_tick(&aspK, phDt);
         L[n] = aspK.v > 0.01f ? an : NULL; I[n] = "p_asp"; K[n++] = 8; } /* its name unfolds a moment after a change, then it folds back to its sign */
-      float tot = 0, ws[7]; for (int i = 0; i < n; i++) { ws[i] = L[i] ? text_width(L[i], 27, 700, 0) + (I[i] ? icons_w(I[i]) + 12 : 0) + 56 : icons_w(I[i]) + 58; if (K[i] == 8 && L[i]) { float w0 = icons_w(I[i]) + 58; ws[i] = w0 + (ws[i] - w0) * aspK.v; } tot += ws[i] + 14; } tot -= 14; /* (the size pill unfolding: the others make room as it does) */
+      float tot = 0, ws[8]; for (int i = 0; i < n; i++) { ws[i] = L[i] ? text_width(L[i], 27, 700, 0) + (I[i] ? icons_w(I[i]) + 12 : 0) + 56 : icons_w(I[i]) + 58; if (K[i] == 8 && L[i]) { float w0 = icons_w(I[i]) + 58; ws[i] = w0 + (ws[i] - w0) * aspK.v; } tot += ws[i] + 14; } tot -= 14; /* (the size pill unfolding: the others make room as it does) */
       float x = SB_W - 52 - tot, y = SB_H - 114; if (x < 30) x = 30; /* pushed right: the stream's specs on the left */
       { extern int player_specs(const char **t, const char **icon, int *bold, int max); const char *st[8], *si[8]; int sb[8], ns = player_specs(st, si, sb, 8); float sx = 56, cy = y + 39, lim = x - 28; int fs = ph_font_px(25);
         for (int i = 0; i < ns && sx < lim - 60; i++) { int b = sb[i]; float iw = si[i] ? 34 : 0, tw = text_width(st[i], fs, b ? 800 : 600, b ? 0.5f : 0), w = b ? tw + 22 : tw + iw, gap = i ? (si[i] && !si[i - 1] ? 26 : 20) : 0;
@@ -771,10 +907,39 @@ void phone_player_draw(void) {
           if (b) { gfx_rrect(sx, cy - 19, w, 38, 9, WHITE_A(30)); gfx_ring(sx, cy - 19, w, 38, 9, 1.5f, WHITE_A(150)); text_draw(st[i], sx + 11, cy - text_line_height(fs) / 2.0f, fs, 800, WHITE_A(245), 0.5f, 0, ALIGN_LEFT); }
           else { if (si[i]) icon_draw(si[i], sx, cy - 14, 28, WHITE_A(200)); float mw = lim - sx - iw; if (mw < 40) break; text_draw(st[i], sx + iw, cy - text_line_height(fs) / 2.0f, fs, 600, WHITE_A(si[i] ? 230 : 200), 0, mw, ALIGN_LEFT); if (tw > mw) tw = mw; w = tw + iw; }
           sx += w; } }
-      for (int i = 0; i < n; i++) { int lit = (K[i] == panel) || (K[i] == 4 && panel == 3); PFn fn = K[i] == 7 ? a_next : K[i] == 8 ? a_size : a_panel; { if (K[i] == 8) pillLK = aspK.v; float pw_ = pill(x, y, I[i], L[i], lit || (K[i] == 6 && fabsf(speed - 1) > 0.01f) || (K[i] == 8 && strcmp(player_aspect(), "fit")), fn, K[i]); /* lit too: a speed or a size other than the usual */ if (K[i] >= 0 && K[i] < 10) pillR[K[i]] = rect(x, y, pw_, 78); x += pw_ + 14; } } }
+      for (int i = 0; i < n; i++) { int lit = (K[i] == panel) || (K[i] == 4 && panel == 3); PFn fn = K[i] == 7 ? a_next : K[i] == 8 ? a_size : a_panel; { if (K[i] == 8) pillLK = aspK.v; float pw_ = pill(x, y, I[i], L[i], lit || (K[i] == 6 && fabsf(speed - 1) > 0.01f) || (K[i] == 8 && strcmp(player_aspect(), "fit")), fn, K[i]); /* lit too: a speed or a size other than the usual */ if (K[i] >= 0 && K[i] < 12) pillR[K[i]] = rect(x, y, pw_, 78); x += pw_ + 14; } } }
     gfx_opacity_pop();
     gfx_offset_pop(); gfx_opacity_pop(); }
-  if (waitA.v * (1 - seekK.v) > 0.01f) { float cx = SB_W / 2, cy = SB_H / 2 - 20; gfx_opacity_push(waitA.v * (1 - seekK.v)); /* (seeking with previews: the picture has the middle) */ gfx_circle(cx, cy, 86, BLACK_A((int)(115 * fmaxf(a, 0.6f)))); spinner(cx, cy, 52); /* (its disc never thinner than without the controls: no gap as they fade in) */ gfx_opacity_pop(); } /* on its own: with the controls or without */
+  if (waitA.v * (1 - seekK.v) > 0.01f) { float cx = SB_W / 2, cy = SB_H / 2 - 20; gfx_opacity_push(waitA.v * (1 - seekK.v)); /* (seeking with previews: the picture has the middle) */ gfx_circle(cx, cy, 86, BLACK_A((int)(115 * fmaxf(a, 0.6f)))); spinner(cx, cy, 52); /* (its disc never thinner than without the controls: no gap as they fade in) */
+    /* smart network & buffer telemetry capsule beneath the buffering spinner */
+    { static double nsAt; static long long nsBps; static int nsPct, nsCache;
+      if (app_now() - nsAt >= 0.25) { nsAt = app_now(); pplat_net_stats(&nsBps, &nsPct, &nsCache); }
+      extern const char *player_p2p_line(void); const char *pl = player_p2p_line();
+      char line[160] = ""; int active = 0;
+      if (pl && pl[0]) {
+        active = 1;
+        if (nsPct > 0 && nsPct < 100) snprintf(line, sizeof line, "%s  \xc2\xb7  %d%%", pl, nsPct);
+        else snprintf(line, sizeof line, "%s", pl);
+      } else if (nsBps > 1024) {
+        active = 1; char sp2[32];
+        if (nsBps >= 1000000) snprintf(sp2, sizeof sp2, "%.1f MB/s", nsBps / 1e6);
+        else snprintf(sp2, sizeof sp2, "%.0f KB/s", nsBps / 1e3);
+        if (nsPct > 0 && nsPct < 100) snprintf(line, sizeof line, "%s  \xc2\xb7  %d%%", sp2, nsPct);
+        else snprintf(line, sizeof line, "%s  \xc2\xb7  %.1f s", sp2, nsCache / 1000.0);
+      } else if (nsPct > 0 && nsPct < 100) {
+        snprintf(line, sizeof line, "%s  \xc2\xb7  %d%%", T("Buffering"), nsPct);
+      } else {
+        snprintf(line, sizeof line, "%s", T("Buffering…"));
+      }
+      int fs2 = ph_font_px(23); float tw2 = text_width(line, fs2, 700, 0), ph2 = 48, pw2 = 22 + 12 + 12 + tw2 + 24;
+      float px2 = cx - pw2 / 2, py2 = cy + 104;
+      pglass(px2, py2, pw2, ph2, ph2 / 2, BLACK_A(110), BLACK_A(170), 0, 0);
+      gfx_ring(px2, py2, pw2, ph2, ph2 / 2, 1.2f, WHITE_A(44));
+      float pulse = 0.65f + 0.35f * sinf((float)app_now() * 4);
+      gfx_circle(px2 + 22 + 6, py2 + ph2 / 2, 5.5f, col_alpha(active ? RGB(0x4a, 0xde, 0x80) : RGB(0xf5, 0xb4, 0x2a), pulse));
+      text_draw(line, px2 + 22 + 12 + 12, py2 + ph2 / 2 - text_line_height(fs2) / 2.0f, fs2, 700, WHITE_A(240), 0, 0, ALIGN_LEFT);
+    }
+    gfx_opacity_pop(); } /* on its own: with the controls or without */
   { void ph_glass_picture_live(const unsigned char *rgba, int w, int h); int frost = panA.v > 0.01f || dlyA.v > 0.01f; /* the glass: the film copied a quarter size as often as the copies come back, while anything of the player's shows */
     if ((a > 0.01f || frost) && player_live()) { void video_snap_ask(int w, int h); int video_snap_take(unsigned char *rgba, int cap, int *w, int *h);
       static unsigned char px[512 * 256 * 4]; int sw = 0, sh = 0; extern float ph_vid_rect[4]; int W = (int)((ph_vid_rect[2] > 1 ? ph_vid_rect[2] : SB_W) / 4), H = (int)((ph_vid_rect[3] > 1 ? ph_vid_rect[3] : SB_H) / 4); if (W > 512) W = 512; if (H > 256) H = 256; /* (the film's own view, a quarter size) */
