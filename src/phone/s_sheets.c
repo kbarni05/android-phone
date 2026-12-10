@@ -63,13 +63,13 @@ static int u8len(unsigned char c) { return c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf
 static void st_info(const Stream *st, StInfo *o) { memset(o, 0, sizeof *o);
   { const char *t = st->name; char ln[160]; int k = 0; for (;; t++) { if (*t == '\n' || !*t) { ln[k] = 0; while (k && ln[k - 1] == ' ') ln[--k] = 0; if (k && strcmp(ln, st->addon)) { size_t L = strlen(o->name); snprintf(o->name + L, sizeof o->name - L, "%s%s", L ? " " : "", ln); } k = 0; if (!*t) break; } else if (k < 158) ln[k++] = *t; }
     if (!o->name[0]) snprintf(o->name, sizeof o->name, "%s", st->addon); }
-  const char *src = st->title[0] ? st->title : st->filename; char seeds[24] = "", size[32] = "", from[48] = "", flags[48] = ""; char *cur = NULL; int cap = 0, cl = 0; size_t tl = 0;
+  const char *src = st->title[0] ? st->title : st->filename; char seeds[24] = "", size[32] = "", from[48] = "", flags[128] = ""; char *cur = NULL; int cap = 0, cl = 0; size_t tl = 0;
   for (const unsigned char *p = (const unsigned char *)src; *p;) { int n = u8len(*p);
     if (n == 4 && p[0] == 0xf0 && p[1] == 0x9f && p[2] == 0x91 && p[3] == 0xa4) { cur = seeds; cap = sizeof seeds; cl = 0; p += 4; continue; }      /* 👤 */
     if (n == 4 && p[0] == 0xf0 && p[1] == 0x9f && p[2] == 0x92 && p[3] == 0xbe) { cur = size; cap = sizeof size; cl = 0; p += 4; continue; }       /* 💾 */
     if (n == 3 && p[0] == 0xe2 && p[1] == 0x9a && p[2] == 0x99) { cur = from; cap = sizeof from; cl = 0; p += 3; continue; }                      /* ⚙ */
-    if (n == 4 && p[0] == 0xf0 && p[1] == 0x9f && p[2] == 0x87 && p[3] >= 0xa6 && p[3] <= 0xbf && p[4] == 0xf0 && p[6] == 0x87) { size_t L = strlen(flags); if (L + 4 < sizeof flags) snprintf(flags + L, sizeof flags - L, "%s%c%c", L ? " " : "", 'A' + p[3] - 0xa6, 'A' + p[7] - 0xa6); p += 8; cur = NULL; continue; } /* a flag: its two letters */
-    if (n == 4 || (n == 3 && p[0] == 0xef && p[1] == 0xb8)) { p += n; continue; } /* other emoji, variation selectors: left out */
+    if (n == 4 && p[0] == 0xf0 && p[1] == 0x9f && p[2] == 0x87 && p[3] >= 0xa6 && p[3] <= 0xbf && p[4] == 0xf0 && p[5] == 0x9f && p[6] == 0x87 && p[7] >= 0xa6 && p[7] <= 0xbf) { size_t L = strlen(flags); if (L + 10 < sizeof flags) { if (L) flags[L++] = ' '; memcpy(flags + L, p, 8); flags[L + 8] = 0; } p += 8; cur = NULL; continue; } /* keep real flag emoji for full-colour rendering */
+    if (n == 3 && p[0] == 0xef && p[1] == 0xb8) { p += n; continue; } /* variation selectors: handled by text.c */
     if (*p == '\n') { cur = NULL; if (tl && o->title[tl - 1] != ' ') { o->title[tl++] = ' '; o->title[tl] = 0; } p++; continue; }
     if (cur) { if (cl + n < cap - 1 && !(cl == 0 && *p == ' ')) { memcpy(cur + cl, p, n); cl += n; cur[cl] = 0; } p += n; continue; }
     if (tl + n < sizeof o->title - 1) { memcpy(o->title + tl, p, n); tl += n; o->title[tl] = 0; } p += n; }
