@@ -109,8 +109,14 @@ void ph_download_group(const Item *it, const char *const *vids, const char *cons
 void ph_download_items(const Item *its, int n, const char *group); /* several titles (a collection's films), each its best fit, kept as one */
 void ph_dl_group_next(const char *id, const char *group); /* the next download of this title (its streams picked by hand) joins this group */
 void ph_coll_group(const char *key, const char *name, char *out, size_t cap); /* a collection's group: "coll:<key>" and its name */
-const char *ph_dl_group_name(const Dl *d); /* a group's shown name (a collection's own name) */
+const char *ph_dl_group_name(const Dl *d); /* a group's shown name (a collection's or custom stack's own name) */
 int ph_dl_group_is_coll(const Dl *d);
+int ph_dl_group_is_custom(const Dl *d);
+int ph_dl_group_is_multi(const Dl *d);
+void ph_dl_set_group(int i, const char *group);
+void ph_dl_ungroup(const char *group);
+void ph_dl_move_item(int from, int to);
+void ph_dl_move_card(int firstIdx, int dir);
 int  ph_dl_choosing(int *done, int *total, int *finished); /* a series: the sheet to pick seasons and episodes */
 int  ph_dl_count(void); const Dl *ph_dl_get(int i); int ph_dl_active(void);
 int  ph_dl_state(const char *id, const char *vid, float *prog);     /* -1 none, else DL_* */

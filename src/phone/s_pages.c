@@ -151,18 +151,87 @@ static void dr_read(DlRow *r, long long got, long long size, long long spd, int 
 /* the seasons shown open; what is picked in Select */
 static char dlOpen[64][260]; static int nOpen;
 static int is_open(const char *k) { for (int i = 0; i < nOpen; i++) if (!strcmp(dlOpen[i], k)) return 1; return 0; }
-static void grp_key(const Dl *d, char *k, size_t c) { if (ph_dl_group_is_coll(d)) snprintf(k, c, "%s", d->group); else snprintf(k, c, "%s|%s", d->id, d->group); } /* (a collection's films: one group across their titles) */
+static void grp_key(const Dl *d, char *k, size_t c) { if (ph_dl_group_is_multi(d)) snprintf(k, c, "%s", d->group); else snprintf(k, c, "%s|%s", d->id, d->group); } /* (collections & custom stacks: one group across titles) */
 static int selMode; static Tween selT; static char selK[128][110]; static int nSel;
 static void sel_key(const Dl *d, char *k, size_t c) { snprintf(k, c, "%s|%s", d->id, d->vid); }
 static int is_sel(const Dl *d) { char k[110]; sel_key(d, k, sizeof k); for (int i = 0; i < nSel; i++) if (!strcmp(selK[i], k)) return 1; return 0; }
 static void sel_set(const Dl *d, int on) { char k[110]; sel_key(d, k, sizeof k); for (int i = 0; i < nSel; i++) if (!strcmp(selK[i], k)) { if (!on) { memmove(selK[i], selK[i + 1], (size_t)(nSel - i - 1) * sizeof selK[0]); nSel--; } return; } if (on && nSel < 128) snprintf(selK[nSel++], 110, "%s", k); }
-static int same_grp(const Dl *a, const Dl *b) { return !strcmp(a->group, b->group) && (ph_dl_group_is_coll(a) || !strcmp(a->id, b->id)); }
+static int same_grp(const Dl *a, const Dl *b) { return a->group[0] && !strcmp(a->group, b->group) && (ph_dl_group_is_multi(a) || !strcmp(a->id, b->id)); }
 static int grp_count(const Dl *d) { int n = 0; for (int j = 0; j < ph_dl_count(); j++) if (same_grp(ph_dl_get(j), d)) n++; return n; }
 static int grp_all_sel(const Dl *d) { for (int j = 0; j < ph_dl_count(); j++) { const Dl *o = ph_dl_get(j); if (same_grp(o, d) && !is_sel(o)) return 0; } return 1; }
 static void grp_sel(const Dl *d, int on) { for (int j = 0; j < ph_dl_count(); j++) { const Dl *o = ph_dl_get(j); if (same_grp(o, d)) sel_set(o, on); } }
 /* deleting: the file, the engine's task and its part files, the entry; then "Deleted" */
 static void del_vid(const char *id, const char *vid) { for (int j = ph_dl_count() - 1; j >= 0; j--) { const Dl *o = ph_dl_get(j); if (!strcmp(o->id, id) && !strcmp(o->vid, vid)) { ph_dl_remove(j); return; } } }
-static void del_grp(const char *id, const char *g) { int cl = !strncmp(g, "coll:", 5); for (int j = ph_dl_count() - 1; j >= 0; j--) { const Dl *o = ph_dl_get(j); if ((cl || !strcmp(o->id, id)) && !strcmp(o->group, g)) ph_dl_remove(j); } }
+static void del_grp(const char *id, const char *g) { int cl = !strncmp(g, "coll:", 5) || !strncmp(g, "custom:", 7); for (int j = ph_dl_count() - 1; j >= 0; j--) { const Dl *o = ph_dl_get(j); if ((cl || !strcmp(o->id, id)) && !strcmp(o->group, g)) ph_dl_remove(j); } }
+/* custom group & reorder helpers */
+static void dl_move_card_act(int i, int dir) { ph_dl_move_card(i, dir); pplat_haptic_k(HK_TICK, 0.7f); }
+static void dl_move_in_grp_act(int idx, int dir) {
+  const Dl *d = ph_dl_get(idx); if (!d) return;
+  int n = ph_dl_count(), target = -1;
+  if (dir < 0) { for (int j = idx - 1; j >= 0; j--) if (same_grp(ph_dl_get(j), d)) { target = j; break; } }
+  else { for (int j = idx + 1; j < n; j++) if (same_grp(ph_dl_get(j), d)) { target = j; break; } }
+  if (target >= 0) { ph_dl_move_item(idx, target); pplat_haptic_k(HK_TICK, 0.7f); }
+}
+static char grpPickOpts[20][128]; static int grpPickN, grpPickSingle = -1, grpPickHasUngrp;
+static void grp_pick_cb(int choice) {
+  if (choice < 0 || choice >= grpPickN) return;
+  char gval[128] = "";
+  if (choice == 0) {
+    /* create new custom group: use clipboard text if short & clean, else Stack N */
+    char nm[64] = "";
+    char *cb = SDL_GetClipboardText();
+    if (cb) {
+      const char *p = cb; while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+      size_t o = 0; while (*p && *p != '\n' && *p != '\r' && o + 1 < sizeof nm) nm[o++] = *p++;
+      while (o > 0 && (nm[o - 1] == ' ' || nm[o - 1] == '\t')) o--;
+      nm[o] = 0; SDL_free(cb);
+    }
+    if (!nm[0] || strstr(nm, "://")) {
+      int k = 1;
+      for (; k < 99; k++) {
+        char tryG[128]; snprintf(tryG, sizeof tryG, "custom:Group %d", k);
+        int used = 0; for (int j = 0; j < ph_dl_count(); j++) if (!strcmp(ph_dl_get(j)->group, tryG)) { used = 1; break; }
+        if (!used) break;
+      }
+      snprintf(nm, sizeof nm, "Group %d", k);
+    }
+    snprintf(gval, sizeof gval, "custom:%s", nm);
+  } else if (grpPickHasUngrp && choice == grpPickN - 1) {
+    gval[0] = 0;
+  } else {
+    snprintf(gval, sizeof gval, "%s", grpPickOpts[choice]);
+  }
+  int cnt = 0;
+  if (grpPickSingle >= 0) {
+    ph_dl_set_group(grpPickSingle, gval); cnt = 1; grpPickSingle = -1;
+  } else {
+    for (int j = 0; j < ph_dl_count(); j++) if (is_sel(ph_dl_get(j))) { ph_dl_set_group(j, gval); cnt++; }
+    nSel = 0; selMode = 0;
+  }
+  if (cnt > 0) {
+    if (gval[0]) toast(T1("Grouped into {g}", "g", gval + 7), 1800, NULL);
+    else toast(T("Removed from group"), 1600, NULL);
+  }
+  pplat_haptic_k(HK_PICK, 0.8f);
+}
+static void open_grp_picker(int singleIdx) {
+  grpPickSingle = singleIdx; grpPickN = 0; grpPickHasUngrp = 0;
+  static const char *labels[20];
+  snprintf(grpPickOpts[grpPickN], 128, "+new"); labels[grpPickN] = T("+ New custom group (or clipboard name)"); grpPickN++;
+  for (int j = 0; j < ph_dl_count() && grpPickN < 18; j++) {
+    const Dl *o = ph_dl_get(j);
+    if (!ph_dl_group_is_custom(o)) continue;
+    int dup = 0; for (int q = 1; q < grpPickN; q++) if (!strcmp(grpPickOpts[q], o->group)) { dup = 1; break; }
+    if (!dup) { snprintf(grpPickOpts[grpPickN], 128, "%s", o->group); labels[grpPickN] = ph_dl_group_name(o); grpPickN++; }
+  }
+  int anyIn = 0;
+  if (singleIdx >= 0) { const Dl *o = ph_dl_get(singleIdx); anyIn = o && ph_dl_group_is_custom(o); }
+  else { for (int j = 0; j < ph_dl_count(); j++) if (is_sel(ph_dl_get(j)) && ph_dl_group_is_custom(ph_dl_get(j))) { anyIn = 1; break; } }
+  if (anyIn && grpPickN < 20) { snprintf(grpPickOpts[grpPickN], 128, ""); labels[grpPickN] = T("Ungroup (remove from stack)"); grpPickHasUngrp = 1; grpPickN++; }
+  choices_open(T("Group downloads"), labels, grpPickN, 0, grp_pick_cb);
+}
+static void sel_grp_act(int a, int b) { (void)a; (void)b; if (!nSel) { toast(T("Select downloads to group"), 1600, NULL); return; } open_grp_picker(-1); }
+static void dli_grp_act(int i, int b) { (void)b; ph_sheet_close(); open_grp_picker(i); }
 static void tip_ok(int a, int b) { (void)a; (void)b; store_set("dlTipSeen", "true"); pplat_haptic_k(HK_PICK, 0.6f); }
 static int dl_hold_ended(void);
 static void dl_pause_act(int i, int b) { (void)b; if (dl_hold_ended()) return; ph_dl_retry(i); pplat_haptic_k(HK_PICK, 0.6f); } /* its own button: pause or go on */
@@ -203,7 +272,8 @@ static void dli_draw(float a) { const Dl *d = ph_dl_get(dlInfo); if (!d) { ph_sh
   /* its name and episode; then boxes: the addon and its name for the stream, the stream's own lines, the file */
   int nl = text_draw_wrapped(d->name, PAD, y, cw, 2, F_H2, 800, TXT, -0.3f, ALIGN_START, 44); y += nl * 44 + 4;
   { char st[200]; char sz[32] = ""; if (d->size > 0) bytes_s((double)d->size, sz, sizeof sz); snprintf(st, sizeof st, "%s%s%s%s%s", d->ep, d->ep[0] ? "  \xc2\xb7  " : "", st_word(d->state), sz[0] ? "  \xc2\xb7  " : "", sz); text_draw(st, PAD, y, F_SMALL, 600, TXT2, 0, cw, ALIGN_START); y += 50; }
-  if (d->state == DL_DONE) { button(PAD, y, cw, 80, "ph_cast", T("Play on TV"), 1, dl_cast_act, dlInfo, 1); y += 100; }
+  if (d->state == DL_DONE) { button(PAD, y, cw, 80, "ph_cast", T("Play on TV"), 1, dl_cast_act, dlInfo, 1); y += 94; }
+  button(PAD, y, cw, 76, "lib_coll", ph_dl_group_is_custom(d) ? T("Change / remove group") : T("Add to custom group"), 0, dli_grp_act, dlInfo, 0); y += 92;
   if (!d->info[0]) { y += info_box(PAD, y, cw, NULL, T("No details kept for this download."), F_SMALL, 500, TXT2, 3, 32) + 14; }
   else { const char *p = d->info, *e1 = strchr(p, '\n'); char addon[200], rest[900]; snprintf(addon, sizeof addon, "%.*s", e1 ? (int)(e1 - p) : (int)strlen(p), p); p = e1 ? e1 + 1 : p + strlen(p);
     const char *e2 = strchr(p, '\n'); char name[400]; snprintf(name, sizeof name, "%.*s", e2 ? (int)(e2 - p) : (int)strlen(p), p); p = e2 ? e2 + 1 : p + strlen(p); snprintf(rest, sizeof rest, "%s", p);
@@ -272,12 +342,12 @@ static float dl_card(int i, float y, float ink) {
     gfx_rrect(x, y, w, h + extra, 24, SURF); gfx_ring(x, y, w, h + extra, 24, 1, picked && selMode ? col_alpha(ACC2 | 0xff000000u, 0.9f) : WHITE_A(12));
     float pk = press_k(x, y, w, h); if (pk > 0 && sx < 2) gfx_rrect(x, y, w, h, 24, WHITE_A((int)(14 * pk)));
     if (sk > 0.01f) { float cx = x + 20 + 22 * sk, cy = y + h / 2; gfx_opacity_push(sk); gfx_ring(cx - 16, cy - 16, 32, 32, 16, 2, picked ? ACC2 : WHITE_A(110)); if (picked) { gfx_circle(cx, cy, 16, ACC2 | 0xff000000u); icon_draw("ph_check", cx - 12, cy - 12, 24, RGB(14, 12, 20)); } gfx_opacity_pop(); }
-    float pw = 120, ph = 180, px = x + 15 + inset; int cg = grp && ph_dl_group_is_coll(d); const char *pst = d->poster; /* (a collection: its own poster and name, its films under it) */
+    float pw = 120, ph = 180, px = x + 15 + inset; int cg = grp && ph_dl_group_is_coll(d), cm = grp && ph_dl_group_is_multi(d); const char *pst = d->poster; /* (a collection or custom stack: its own name, its items under it) */
     if (cg) { char ck[24]; const char *a0 = d->group + 5, *u = strchr(a0, '\x1f'); snprintf(ck, sizeof ck, "%.*s", u ? (int)(u - a0) : (int)strlen(a0), a0); const Coll *c = coll_get(ck); if (c && c->poster[0]) pst = c->poster; }
     GLuint t = pst[0] ? img_get_shaped(pst, (int)pw, (int)ph, 14, 2) : 0; if (!t || !ph_picture(t, px, y + 15, pw, ph, 14, WHITE_A(255))) ph_box(px, y + 15, pw, ph, 14);
-    int tvb = !grp && !selMode && d->state == DL_DONE && cast_connected(); /* a TV connected: Play on TV beside Play */ float tx = px + pw + 22, tw = x + w - tx - ((!grp && d->state != DL_DONE && d->url[0]) || tvb ? 170 : 96); int nl = text_draw_wrapped(cg ? ph_dl_group_name(d) : d->name, tx, y + 22, tw, cg ? 2 : 1 + !d->ep[0], F_BODY + 1, 800, TXT, 0, ALIGN_START, 34);
+    int tvb = !grp && !selMode && d->state == DL_DONE && cast_connected(); /* a TV connected: Play on TV beside Play */ float tx = px + pw + 22, tw = x + w - tx - (selMode ? 128 : ((!grp && d->state != DL_DONE && d->url[0]) || tvb ? 170 : 96)); int nl = text_draw_wrapped(cm ? ph_dl_group_name(d) : d->name, tx, y + 22, tw, cm ? 2 : 1 + !d->ep[0], F_BODY + 1, 800, TXT, 0, ALIGN_START, 34);
     char sub[200], c1[16]; if (grp) { snprintf(c1, sizeof c1, "%d", cnt); char r1[16], r2[16]; snprintf(r1, sizeof r1, "%d", emin); snprintf(r2, sizeof r2, "%d", emax);
-      if (cg) snprintf(sub, sizeof sub, "%s", T1("{n} films", "n", c1)); else snprintf(sub, sizeof sub, "%s  \xc2\xb7  %s", d->group, emax - emin + 1 == ne && emin > 0 ? T2("Episodes {a}\xe2\x80\x93{b}", "a", r1, "b", r2) : T1("{n} episodes", "n", c1)); } else snprintf(sub, sizeof sub, "%s", d->ep);
+      if (cm) snprintf(sub, sizeof sub, "%s", T1("{n} films", "n", c1)); else snprintf(sub, sizeof sub, "%s  \xc2\xb7  %s", d->group, emax - emin + 1 == ne && emin > 0 ? T2("Episodes {a}\xe2\x80\x93{b}", "a", r1, "b", r2) : T1("{n} episodes", "n", c1)); } else snprintf(sub, sizeof sub, "%s", d->ep);
     if (sub[0]) text_draw(sub, tx, y + 26 + nl * 34, F_SMALL, 600, TXT2, 0, tw, ALIGN_START);
     const char *stw; char sw[96]; if (grp) { char c2[16]; snprintf(c1, sizeof c1, "%d", done); snprintf(c2, sizeof c2, "%d", cnt); if (done == cnt) stw = T("Downloaded"); else if (choose) stw = T("Finding streams"); else if (run) { snprintf(sw, sizeof sw, "%s", T2("Downloading  {a} of {b}", "a", c1, "b", c2)); stw = sw; } else if (bad) stw = T("Some have no stream: open to try again"); else stw = T("Paused"); } else stw = ph_dl_wait_word(d) ? ph_dl_wait_word(d) : st_word(st);
     int warm = st == DL_CHOOSING; uint32_t scol = st == DL_FAILED || st == DL_NOSTREAM ? RGB(0xef, 0x8f, 0x8a) : st == DL_RUNNING ? ACC2 : st == DL_DONE ? ACC3 : TXT2;
@@ -288,14 +358,24 @@ static float dl_card(int i, float y, float ink) {
     float pr = R->size > 0 ? (float)((double)R->got / R->size) : 0; tween_to(&R->bar, pr, 1.0f, EASE_CSS_EASE); tween_tick(&R->bar, phDt); /* (eased across each second's reading: smooth, never racing) */
     tween_to(&R->paused, st == DL_RUNNING || st == DL_CHOOSING || st == DL_DONE ? 0 : 1, 0.3f, EASE_CSS_EASE); tween_tick(&R->paused, phDt);
     if (st != DL_DONE) { float bw = x + w - 24 - tx; gfx_rrect(tx, y + h - 22, bw, 6, 3, WHITE_A(30)); gfx_rrect(tx, y + h - 22, bw * R->bar.v, 6, 3, col_mix(ACC | 0xff000000u, WHITE_A(140), R->paused.v)); }
-    /* the button: play when kept; else pause and go on, the two signs crossing over */
-    { float bx = x + w - 66, by = y + h / 2 - 6; if (grp) { icon_draw_rot("ph_chev", bx - 18, by - 18, 36, WHITE_A(200), 90 * ok); hit_act(bx - 40, y, 80, h, grp_tap, i, 1); }
+    /* the button: in Select mode, up/down reorder buttons (plus expand chevron for groups); else play / pause */
+    { float bx = x + w - 66, by = y + h / 2 - 6;
+      if (selMode) {
+        float ux = x + w - 72, uy = y + 36, dy = y + h - 92, bs = 56;
+        gfx_rrect(ux, uy, bs, bs, 16, WHITE_A(18)); gfx_ring(ux, uy, bs, bs, 16, 1, WHITE_A(34));
+        text_draw("\xe2\x86\x91", ux + bs / 2, uy + (bs - text_line_height(26)) / 2 - 1, 26, 800, WHITE_A(235), 0, 0, ALIGN_CENTER);
+        hit_act(ux - 8, uy - 8, bs + 16, bs + 16, dl_move_card_act, i, -1);
+        gfx_rrect(ux, dy, bs, bs, 16, WHITE_A(18)); gfx_ring(ux, dy, bs, bs, 16, 1, WHITE_A(34));
+        text_draw("\xe2\x86\x93", ux + bs / 2, dy + (bs - text_line_height(26)) / 2 - 1, 26, 800, WHITE_A(235), 0, 0, ALIGN_CENTER);
+        hit_act(ux - 8, dy - 8, bs + 16, bs + 16, dl_move_card_act, i, 1);
+        if (grp) { float ex = ux - 52; icon_draw_rot("ph_chev", ex, by - 16, 32, WHITE_A(200), 90 * ok); hit_act(ex - 16, y, 64, h, grp_tap, i, 1); }
+      } else if (grp) { icon_draw_rot("ph_chev", bx - 18, by - 18, 36, WHITE_A(200), 90 * ok); hit_act(bx - 40, y, 80, h, grp_tap, i, 1); }
       else if (st == DL_DONE) { gfx_circle(bx, by, 36, WHITE_A(240)); icon_draw("play", bx - 20, by - 20, 40, RGB(14, 12, 20)); if (tvb) { float qx = bx - 78; gfx_circle(qx, by, 28, WHITE_A(20)); icon_draw("ph_cast", qx - 15, by - 15, 30, WHITE_A(235)); } }
       else if (!warm && d->url[0] && st != DL_FAILED && st != DL_NOSTREAM) { float pz = R->paused.v, qx = bx - 78; /* coming: play now (white), and pause / go on beside it */
         gfx_circle(bx, by, 32, WHITE_A(240)); icon_draw("play", bx - 17, by - 17, 34, RGB(14, 12, 20)); hit_act(bx - 40, y, 80, h, dl_tap, i, 0);
         gfx_circle(qx, by, 28, WHITE_A(20)); gfx_opacity_push(1 - pz); icon_draw("p_pause", qx - 15, by - 15, 30, WHITE_A(235)); gfx_opacity_pop(); gfx_opacity_push(pz); icon_draw("ph_down", qx - 15, by - 15, 30, WHITE_A(235)); gfx_opacity_pop(); hit_act(qx - 34, by - 40, 68, 80, dl_pause_act, i, 0); }
       else if (!warm) { float pz = R->paused.v; gfx_circle(bx, by, 36, WHITE_A(20)); gfx_opacity_push(1 - pz); icon_draw("p_pause", bx - 18, by - 18, 36, WHITE_A(235)); gfx_opacity_pop(); gfx_opacity_push(pz); icon_draw(st == DL_FAILED || st == DL_NOSTREAM ? "restart" : "play", bx - 18, by - 18, 36, WHITE_A(235)); gfx_opacity_pop(); } }
-    if (sx < 2) { int two = !grp && st != DL_DONE && !warm && d->url[0] && st != DL_FAILED && st != DL_NOSTREAM; hit_act(x, y, w - (grp ? 90 : two ? 170 : 0), h, grp ? grp_tap : dl_tap, i, 0); /* (its own two buttons on the right while it comes; else all of it plays) */ if (tvb) hit_act(x + w - 178, y + h / 2 - 46, 68, 80, dl_cast_act, i, 0); if (!grp && dl_held(x, y, w, h)) dl_info_open(i); }
+    if (sx < 2) { int two = !grp && st != DL_DONE && !warm && d->url[0] && st != DL_FAILED && st != DL_NOSTREAM; hit_act(x, y, w - (selMode ? (grp ? 150 : 96) : grp ? 90 : two ? 170 : 0), h, grp ? grp_tap : dl_tap, i, 0); /* (its own two buttons on the right while it comes; else all of it plays) */ if (tvb) hit_act(x + w - 178, y + h / 2 - 46, 68, 80, dl_cast_act, i, 0); if (!grp && dl_held(x, y, w, h)) dl_info_open(i); }
     /* its episodes */
     if (ok > 0.004f) { float ry = y + h; int r = 0; for (int j = 0; j < n; j++) { const Dl *o = ph_dl_get(j); if (!same_grp(o, d)) continue;
         float rk = ok >= 0.999f ? 1 : clampf(ok * 1.5f - fminf((float)r, 5) * 0.1f, 0, 1); /* (opening: the first rows come in one after another; open: every row whole, the 16th of a season too, never faded to nothing) */ rk = 1 - (1 - rk) * (1 - rk); r++; DlRow *E = dr(o->vid); E->nconns = o->conns; dr_read(E, o->state == DL_DONE ? o->size : o->got, o->size, o->state == DL_RUNNING ? o->speed : 0, 0);
@@ -310,17 +390,26 @@ static float dl_card(int i, float y, float ink) {
           if (E->size > 0) { text_draw("\xc2\xb7", ex0 + tw2 + 10, ry + 50, F_TINY, 700, TXT3, 0, 0, ALIGN_START); prog_line(E, o, ex0 + tw2 + 24, ry + 50, rx + rw - 160 - (ex0 + tw2 + 24), o->state, 1); } }
         { float ew = rowEta[0] ? text_width(rowEta, F_TINY, 600, 0) + 16 : 0, right = rx + rw - 164; /* its name, and across from it its time left (clear of its ring) */
           if (rowEta[0]) text_draw(rowEta, right, ry + 14 + (text_line_height(F_SMALL + 1) - text_line_height(F_TINY)) / 2.0f, F_TINY, 600, TXT3, 0, 0, ALIGN_END);
-          text_draw(cg ? o->name : o->ep, ex0, ry + 14, F_SMALL + 1, 700, TXT, 0, right - ew - ex0 - 8, ALIGN_START); } /* (a collection's row: its film's name) */
-        /* its ring: fills as it comes; paused, the pause sign comes into it */
+          text_draw(cm ? o->name : o->ep, ex0, ry + 14, F_SMALL + 1, 700, TXT, 0, right - ew - ex0 - 8, ALIGN_START); } /* (a collection or custom stack row: its film's name) */
+        /* its ring: in Select mode, up/down reorder buttons within the group; else progress/play */
         float cx = rx + rw - 44, cy = ry + rh / 2; float opr = E->size > 0 ? (float)((double)E->got / E->size) : 0; tween_to(&E->bar, opr, 1.0f, EASE_CSS_EASE); tween_tick(&E->bar, phDt); tween_to(&E->paused, o->state == DL_PAUSED || o->state == DL_FAILED ? 1 : 0, 0.3f, EASE_CSS_EASE); tween_tick(&E->paused, phDt); float pz = E->paused.v;
+        int etv = 0;
+        if (selMode) {
+          float bs = 44, u1x = rx + rw - 108, d1x = rx + rw - 56, by2 = ry + (rh - bs) / 2;
+          gfx_rrect(u1x, by2, bs, bs, 12, WHITE_A(18)); gfx_ring(u1x, by2, bs, bs, 12, 1, WHITE_A(34));
+          text_draw("\xe2\x86\x91", u1x + bs / 2, by2 + (bs - text_line_height(22)) / 2 - 1, 22, 800, WHITE_A(235), 0, 0, ALIGN_CENTER);
+          gfx_rrect(d1x, by2, bs, bs, 12, WHITE_A(18)); gfx_ring(d1x, by2, bs, bs, 12, 1, WHITE_A(34));
+          text_draw("\xe2\x86\x93", d1x + bs / 2, by2 + (bs - text_line_height(22)) / 2 - 1, 22, 800, WHITE_A(235), 0, 0, ALIGN_CENTER);
+          if (ok > 0.9f && esx < 2) { hit_act(u1x - 4, ry, bs + 8, rh, dl_move_in_grp_act, j, -1); hit_act(d1x - 4, ry, bs + 8, rh, dl_move_in_grp_act, j, 1); }
+        } else {
         if (o->state != DL_DONE && o->state != DL_CHOOSING && o->url[0] && o->state != DL_FAILED && o->state != DL_NOSTREAM) { float px2 = cx - 64; gfx_circle(px2, cy, 22, WHITE_A(235)); icon_draw("play", px2 - 12, cy - 12, 24, RGB(14, 12, 20)); if (ok > 0.9f && esx < 2) hit_act(px2 - 30, ry, 60, rh, dl_tap, j, 0); } /* coming: play now */
-        int etv = !selMode && o->state == DL_DONE && cast_connected(); if (etv) { float px2 = cx - 64; gfx_circle(px2, cy, 22, WHITE_A(20)); icon_draw("ph_cast", px2 - 12, cy - 12, 24, WHITE_A(235)); } /* (a TV connected: Play on TV beside it) */
+        etv = !selMode && o->state == DL_DONE && cast_connected(); if (etv) { float px2 = cx - 64; gfx_circle(px2, cy, 22, WHITE_A(20)); icon_draw("ph_cast", px2 - 12, cy - 12, 24, WHITE_A(235)); } /* (a TV connected: Play on TV beside it) */
         if (o->state == DL_DONE) { gfx_circle(cx, cy, 24, WHITE_A(235)); icon_draw("play", cx - 14, cy - 14, 28, RGB(14, 12, 20)); } else if (o->state == DL_CHOOSING) spinner(cx, cy, 12);
         else { gfx_ring(cx - 22, cy - 22, 44, 44, 22, 3, WHITE_A(34)); uint32_t rc = col_mix(ACC2 | 0xff000000u, WHITE_A(150), pz); int qn = (int)(60 * E->bar.v); for (int q = 0; q <= qn && q <= 60; q++) { float an = q * 6 * (float)M_PI / 180; gfx_circle(cx + 20.5f * sinf(an), cy - 20.5f * cosf(an), 1.6f, rc); }
-          gfx_opacity_push(pz); gfx_rrect(cx - 6, cy - 8, 4, 16, 2, WHITE_A(235)); gfx_rrect(cx + 2, cy - 8, 4, 16, 2, WHITE_A(235)); gfx_opacity_pop(); gfx_opacity_push(1 - pz); icon_draw("ph_down", cx - 11, cy - 11, 22, WHITE_A(200)); gfx_opacity_pop(); }
+          gfx_opacity_push(pz); gfx_rrect(cx - 6, cy - 8, 4, 16, 2, WHITE_A(235)); gfx_rrect(cx + 2, cy - 8, 4, 16, 2, WHITE_A(235)); gfx_opacity_pop(); gfx_opacity_push(1 - pz); icon_draw("ph_down", cx - 11, cy - 11, 22, WHITE_A(200)); gfx_opacity_pop(); } }
         gfx_scale_pop(); gfx_offset_pop(); gfx_clip_pop(); gfx_offset_pop(); gfx_opacity_pop();
         if (E->gone && app_now() - E->goneAt > 0.44) { char id[SB_ID], vid[SB_VID]; snprintf(id, sizeof id, "%s", o->id); snprintf(vid, sizeof vid, "%s", o->vid); E->gone = 0; E->sx = 0; del_vid(id, vid); toast(T("Deleted"), 1400, NULL); break; }
-        if (ok > 0.9f && esx < 2) { hit_act(rx, ry, rw - 100, rh, dl_tap, j, 0); hit_act(rx + rw - 76, ry, 76, rh, o->state == DL_DONE ? dl_tap : dl_pause_act, j, 0); if (etv) hit_act(cx - 64 - 30, ry, 60, rh, dl_cast_act, j, 0); if (dl_held(rx, ry, rw, rh)) dl_info_open(j); } ry += rowH * ok * (1 - colk); } }
+        if (ok > 0.9f && esx < 2) { hit_act(rx, ry, rw - (selMode ? 120 : 100), rh, dl_tap, j, 0); if (!selMode) { hit_act(rx + rw - 76, ry, 76, rh, o->state == DL_DONE ? dl_tap : dl_pause_act, j, 0); if (etv) hit_act(cx - 64 - 30, ry, 60, rh, dl_cast_act, j, 0); if (dl_held(rx, ry, rw, rh)) dl_info_open(j); } } ry += rowH * ok * (1 - colk); } }
     gfx_scale_pop(); gfx_offset_pop(); gfx_clip_pop(); }
   gfx_offset_pop(); gfx_opacity_pop(); return H + 16 * (1 - fold); }
 /* Select: the button at the top left, the bar over the tabs (all or none, delete what is picked) */
@@ -365,11 +454,13 @@ static void dl_draw(void) {
     if (n) { const char *sl = selMode ? T("Done") : T("Select"); float w = text_width(sl, F_SMALL, 700, 0) + 40, h2 = 72, x = PAD, pk = press_k(x, cy - h2 / 2, w, h2), sc = 1 - 0.06f * pk; /* Select, on the other side */
       gfx_scale_push(sc, sc, x + w / 2, cy); gfx_rrect(x, cy - h2 / 2, w, h2, h2 / 2, WHITE_A(pk > 0 ? (int)(18 + 22 * pk) : 14)); if (selMode) gfx_rrect(x, cy - h2 / 2, w, h2, h2 / 2, col_alpha(ACC, 0.36f)); else gfx_ring(x, cy - h2 / 2, w, h2, h2 / 2, 1, WHITE_A(26)); /* (as the title page's pills: flat, no glass) */ text_draw(sl, x + w / 2, cy - text_line_height(F_SMALL) / 2.0f, F_SMALL, 700, TXT, 0, 0, ALIGN_CENTER); gfx_scale_pop();
       hit_act(x - 8, cy - h2 / 2 - 8, w + 16, h2 + 16, sel_toggle, 0, 0); } }
-  if (selT.v > 0.01f) { float bh = 92, by = SB_H - INS_B - BAR_H - bh - 24 + (1 - selT.v) * 160, bx = PAD, bw = SB_W - 2 * PAD; gfx_opacity_push(selT.v); /* the bar: all or none, delete */
-    gfx_rrect(bx, by, bw, bh, bh / 2, RGBA(30, 28, 38, 248)); gfx_ring(bx, by, bw, bh, bh / 2, 1, WHITE_A(26)); /* (a plain bar: no glow under it, no glass) */
-    const char *al = nSel >= n && n ? T("Select none") : T("Select all"); text_draw(al, bx + 34, by + bh / 2 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 700, TXT, 0, 0, ALIGN_START); hit_act(bx, by, bw / 2, bh, sel_all, 0, 0);
-    char dlb[48], c[16]; snprintf(c, sizeof c, "%d", nSel); snprintf(dlb, sizeof dlb, "%s", nSel ? T1("Delete {n}", "n", c) : T("Delete")); float dw = text_width(dlb, F_SMALL + 1, 800, 0) + 50, dx = bx + bw - 12 - dw;
+  if (selT.v > 0.01f) { float bh = 92, by = SB_H - INS_B - BAR_H - bh - 24 + (1 - selT.v) * 160, bx = PAD, bw = SB_W - 2 * PAD; gfx_opacity_push(selT.v); /* the bar: all/none, Group/Stack, Delete */
+    gfx_rrect(bx, by, bw, bh, bh / 2, RGBA(30, 28, 38, 248)); gfx_ring(bx, by, bw, bh, bh / 2, 1, WHITE_A(26));
+    const char *al = nSel >= n && n ? T("None") : T("All"); text_draw(al, bx + 32, by + bh / 2 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 700, TXT, 0, 0, ALIGN_START); hit_act(bx, by, bw * 0.28f, bh, sel_all, 0, 0);
+    char dlb[48], c[16]; snprintf(c, sizeof c, "%d", nSel); snprintf(dlb, sizeof dlb, "%s", nSel ? T1("Delete {n}", "n", c) : T("Delete")); float dw = text_width(dlb, F_SMALL + 1, 800, 0) + 44, dx = bx + bw - 12 - dw;
     gfx_rrect(dx, by + 12, dw, bh - 24, (bh - 24) / 2, nSel ? RGB(0xe5, 0x3e, 0x3e) : WHITE_A(20)); text_draw(dlb, dx + dw / 2, by + bh / 2 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 800, nSel ? WHITE_A(255) : TXT3, 0, 0, ALIGN_CENTER); hit_act(dx, by, dw, bh, sel_del, 0, 0);
+    const char *glb = T("Group"); float gw = text_width(glb, F_SMALL + 1, 800, 0) + 46, gx2 = dx - 10 - gw;
+    gfx_rrect(gx2, by + 12, gw, bh - 24, (bh - 24) / 2, nSel ? col_alpha(ACC | 0xff000000u, 0.92f) : WHITE_A(20)); text_draw(glb, gx2 + gw / 2, by + bh / 2 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 800, nSel ? ACC_FG : TXT3, 0, 0, ALIGN_CENTER); hit_act(gx2, by, gw, bh, sel_grp_act, 0, 0);
     gfx_opacity_pop(); }
   phone_col_pop();
 }
