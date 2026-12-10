@@ -1577,6 +1577,134 @@ void player_oled_dim_cycle(void) {
   else snprintf(msg, sizeof msg, "%s: %s%%", T("Night dimmer"), V[i]);
   toast(msg, 1800, NULL);
 }
+void player_warm_night_cycle(void) {
+  static const char *const V[3] = { "off", "warm", "candle" };
+  static const char *const LB[3] = { "Warm night filter off", "Warm night filter: Warm", "Warm night filter: Candle" };
+  const char *cur = store_get("warmNight", "off"); int i = 0;
+  for (int k = 0; k < 3; k++) if (!strcmp(cur, V[k])) { i = k; break; }
+  i = (i + 1) % 3; store_set("warmNight", V[i]);
+  toast(T(LB[i]), 1800, NULL);
+}
+static double abA = -1, abB = -1, abLastSeek = 0;
+static void ab_loop_reset(void) { abA = -1; abB = -1; abLastSeek = 0; }
+int player_ab_loop_state(double *a, double *b) {
+  if (a) *a = abA; if (b) *b = abB;
+  return abA >= 0 ? (abB > abA ? 2 : 1) : 0;
+}
+void player_ab_loop_toggle(void) {
+  if (live_bcast() || dur() <= 0) return;
+  double cur = video_time();
+  if (abA < 0) {
+    abA = cur; abB = -1;
+    char ft[24], msg[96]; fmt_time(abA, ft, sizeof ft);
+    snprintf(msg, sizeof msg, "%s: A = %s", T("A-B loop"), ft);
+    toast(msg, 2000, NULL);
+  } else if (abB < 0) {
+    if (cur <= abA + 0.5) {
+      if (abA - cur > 0.5) { abB = abA; abA = cur; }
+      else { abB = abA + 2.0; if (abB > dur() - 0.5) abB = dur() - 0.5; }
+    } else abB = cur;
+    abLastSeek = now_(); video_seek(abA);
+    char fa[24], fb[24], msg[120]; fmt_time(abA, fa, sizeof fa); fmt_time(abB, fb, sizeof fb);
+    snprintf(msg, sizeof msg, "%s: %s \xe2\x80\x93 %s", T("A-B loop"), fa, fb);
+    toast(msg, 2200, NULL);
+  } else {
+    ab_loop_reset();
+    toast(T("A-B loop cleared"), 1800, NULL);
+  }
+}
+void player_sub_jump(int dir) {
+  if (live_bcast() || dur() <= 0) return;
+  double cur = video_time(), off = P.subDelay, best = -1;
+  if (P.ncues > 0 && strncmp(P.curSub, "emb", 3)) {
+    if (dir <= 0) {
+      double target = cur - off - 0.85;
+      for (int i = P.ncues - 1; i >= 0; i--) {
+        if (P.cues[i].s <= target) { best = P.cues[i].s + off - 0.12; break; }
+      }
+    } else {
+      double target = cur - off + 0.5;
+      for (int i = 0; i < P.ncues; i++) {
+        if (P.cues[i].s >= target) { best = P.cues[i].s + off - 0.12; break; }
+      }
+    }
+  }
+  if (best >= 0) {
+    if (best < 0) best = 0;
+    video_seek(best);
+    char ft[24], msg[96]; fmt_time(best, ft, sizeof ft);
+    snprintf(msg, sizeof msg, "%s (%s)", T("Previous subtitle line"), ft);
+    toast(msg, 1700, NULL);
+  } else {
+    double to = cur + (dir <= 0 ? -5.0 : 5.0);
+    if (to < 0) to = 0; if (to > dur() - 1) to = dur() - 1;
+    video_seek(to);
+    toast(T("Previous subtitle line (-5 s)"), 1700, NULL);
+  }
+}
+static size_t strip_hi_text(const char *in, char *out, size_t cap) {
+  if (!in || !out || cap < 2) { if (out && cap) out[0] = 0; return 0; }
+  char tmp[4096]; size_t ti = 0;
+  for (const char *p = in; *p && ti + 1 < sizeof tmp; ) {
+    if (*p == '[' || *p == '(') {
+      char close = *p == '[' ? ']' : ')';
+      const char *q = strchr(p + 1, close);
+      if (q && (size_t)(q - p) < 160) { p = q + 1; continue; }
+    }
+    if ((unsigned char)p[0] == 0xe2 && (unsigned char)p[1] == 0x99 && ((unsigned char)p[2] == 0xaa || (unsigned char)p[2] == 0xab || (unsigned char)p[2] == 0xac)) {
+      p += 3; continue;
+    }
+    tmp[ti++] = *p++;
+  }
+  tmp[ti] = 0;
+  char *dst = out; size_t left = cap - 1; int nlines = 0;
+  const char *op = in, *tp = tmp;
+  while (*tp) {
+    const char *oe = strchr(op, '\n'); size_t olen = oe ? (size_t)(oe - op) : strlen(op);
+    const char *te = strchr(tp, '\n'); size_t tlen = te ? (size_t)(te - tp) : strlen(tp);
+    int musicLine = 0;
+    { const char *s = op, *se = op + olen;
+      while (s < se && (*s == ' ' || *s == '\t' || *s == '-')) s++;
+      if (s + 2 < se && (unsigned char)s[0] == 0xe2 && (unsigned char)s[1] == 0x99 && ((unsigned char)s[2] == 0xaa || (unsigned char)s[2] == 0xab || (unsigned char)s[2] == 0xac)) musicLine = 1; }
+    if (!musicLine) {
+      char line[1024]; size_t ll = tlen < sizeof line - 1 ? tlen : sizeof line - 1;
+      memcpy(line, tp, ll); line[ll] = 0;
+      char *s = line; while (*s == ' ' || *s == '\t') s++;
+      int hasDash = 0;
+      if (s[0] == '-' && (s[1] == ' ' || (s[1] >= 'A' && s[1] <= 'Z'))) { hasDash = 1; s++; while (*s == ' ' || *s == '\t') s++; }
+      const char *colon = strchr(s, ':');
+      if (colon && colon > s && (size_t)(colon - s) <= 28 && (colon[1] == ' ' || colon[1] == '\t' || colon[1] == 0)) {
+        int upper = 0, ok = 1;
+        for (const char *c = s; c < colon; c++) {
+          unsigned char ch = (unsigned char)*c;
+          if (ch >= 'A' && ch <= 'Z') upper++;
+          else if ((ch >= '0' && ch <= '9') || ch == ' ' || ch == '.' || ch == '\'' || ch == '-' || ch == '#' || ch == '&') ;
+          else { ok = 0; break; }
+        }
+        if (ok && upper >= 2) { s = (char *)(colon + 1); while (*s == ' ' || *s == '\t') s++; }
+      }
+      char cl[1024]; size_t cln = 0; int sp = 0;
+      if (hasDash && *s) { cl[cln++] = '-'; cl[cln++] = ' '; }
+      for (; *s && cln + 1 < sizeof cl; s++) {
+        if (*s == ' ' || *s == '\t' || *s == '\r') { if (cln && !sp) { cl[cln++] = ' '; sp = 1; } }
+        else { cl[cln++] = *s; sp = 0; }
+      }
+      while (cln > 0 && cl[cln - 1] == ' ') cln--;
+      cl[cln] = 0;
+      int hasWord = 0;
+      for (size_t k = 0; k < cln; k++) { unsigned char ch = (unsigned char)cl[k]; if (ch >= 0x80 || isalnum(ch)) { hasWord = 1; break; } }
+      if (hasWord && cln > 0) {
+        if (nlines && left > 0) { *dst++ = '\n'; left--; }
+        size_t cp = cln < left ? cln : left;
+        memcpy(dst, cl, cp); dst += cp; left -= cp; nlines++;
+      }
+    }
+    op = oe ? oe + 1 : op + olen;
+    tp = te ? te + 1 : tp + tlen;
+  }
+  *dst = 0;
+  return (size_t)(dst - out);
+}
 static void check_prompt(void) {
   double d = dur(); if (d <= 0 || P.seekT >= 0) return; double t = video_time(); int want = 0, big = 0;
   int skipOn = strcmp(skip_mode(), "off") != 0; /* Off: no intro / recap button at all (the next episode's card stays) */
@@ -2492,6 +2620,7 @@ static void zap_shade(void) {
 static char nextSrc[120]; static int nextDl; /* (set just before a play: player_next_src) */
 void player_next_src(const char *label, int downloaded) { snprintf(nextSrc, sizeof nextSrc, "%s", label ? label : ""); nextDl = downloaded; }
 static void play_stream(const Stream *s, const char *vid, double startAt) {
+  ab_loop_reset();
   { extern int app_behind(void); if (app_behind()) awayHold = 0; } /* (a play started while behind, a phone's: it plays on) */
   if (!s->url[0]) { if (s->ext[0]) app_open_external(s->ext, s->name); return; } /* a page to open elsewhere: never played here */
   if (!can_play(s)) { toast(T("Couldn’t start the torrent engine"), 2500, NULL); return; }
@@ -2695,6 +2824,7 @@ int player_cast_state(double *pos, double *du, char *title, int cap) {
   return vs == VID_ENDED ? 4 : vs == VID_ERROR ? 5 : paused() ? 3 : vs == VID_LOADING || vs == VID_BUFFERING ? 1 : 2;
 }
 static void finish_close(void) {
+  ab_loop_reset();
 #ifdef SB_PHONE
   pre_reset(); /* (the next episode made ahead: what's made kept, the rest let go) */
 #endif
@@ -3136,6 +3266,7 @@ void player_tick(float dt) {
       ends = 0; fail("the channel's stream keeps ending"); return; }
     if (vs == VID_ENDED && !P.ended && live_reload("the stream ended")) vs = video_state();
     if (sleepAt > 0 && now_() >= sleepAt && !paused()) { sleepAt = 0; store_set("sleepTimer", "0"); video_pause(); save_progress(1); toast(T("Sleep timer paused playback"), 3500, NULL); } /* (#1: sleep timer) */
+    if (abA >= 0 && abB > abA + 0.5 && P.started && P.live && !paused() && P.seekT < 0 && !live_bcast() && now_() - abLastSeek > 0.45 && video_time() >= abB) { abLastSeek = now_(); video_seek(abA); } /* (v1.2.11: A-B loop) */
     if (replaySubWasOff && now_() >= replayUntil) { replaySubWasOff = 0; subs_off(); } /* (#2: instant replay temp subs) */
     if (sleepEndEp && vs == VID_ENDED && !P.ended) { sleepEndEp = 0; store_set("sleepTimer", "0"); P.ended = 1; save_progress(1); mark_watched(); video_pause(); toast(T("Sleep timer paused playback"), 3500, NULL); return; }
     if (vs == VID_ENDED && !P.ended) { P.ended = 1; int wf = wrong_file(); if (!wf) scrobble_player_end(video_time(), dur(), 1); save_progress(1); mark_watched(); if (strcmp(store_get("bingeWatch", "true"), "false") && strcmp(store_get("enableNextVideo", "true"), "false") && P.next.has && !wf && !binge_limit_hit()) { bingeCount++; P.endGoAt = now_() + 0.6; } else close_player(0, 0); }
@@ -3335,12 +3466,17 @@ static void draw_subs_lines(void) {
   if (asssubs_on() && (asssubs_ready() || demoAssOurs)) { (void)sub_style(); asssubs_draw(); subDrew = asssubs_visible(); return; } /* styled (libass): the viewer's brightness handed to its lines too (sub_style); between its lines the style's sample may show */
   /* (styled and its first frame not come yet, the file's fonts still loading: the lines plain meanwhile, as Plain draws them; never both) */
   if (picsubs_on()) { pics_draw(); return; } /* (pictures drawn here) */
+  int hiClean = !strcmp(store_get("subsStripHi", "false"), "true");
   if (!strncmp(P.curSub, "emb:", 4) && SL.mkv && !SL.tv && mkv) { /* the file's own lines (the TV draws them while it holds the track) */
-    MkvLine ls[8]; static char tb[4096]; int n = mkv_lines_at(mkv, atoi(P.curSub + 4), video_time() - P.subDelay, ls, 8, tb, sizeof tb); if (!n) return; subDrew = 1;
+    MkvLine ls[8]; static char tb[4096]; int n = mkv_lines_at(mkv, atoi(P.curSub + 4), video_time() - P.subDelay, ls, 8, tb, sizeof tb); if (!n) return;
     if (!SL.shown) { SL.shown = 1; fprintf(stderr, "[subs] first line on screen %.1f s after the choice: \"%.40s\"\n", now_() - SL.at, ls[0].t); }
     const SubStyle *sst = sub_style(); int px = sst->px; uint32_t col = sst->col, ol = sst->ol; float bo = sst->bo;
     float lh = px * 1.35f, stackY = SB_H - bottom; int en = atoi(P.curSub + 4), flat = 0; for (int i = 0; i < P.nEmb && i < 16; i++) if (P.emb[i].idx == en) flat = embKind[i] == 2; /* a SubStation track shown plain: its lines at the bottom in the viewer's style, as an addon's .ass is (no place, alignment or colour of the file's) */
-    for (int i = n - 1; i >= 0; i--) { const MkvLine *l = &ls[i]; MkvLine fl; if (flat) { fl = *l; fl.an = 0; fl.x = fl.y = -1; fl.color = 0; l = &fl; } int an = l->an ? l->an : 2, al = an % 3 == 1 ? ALIGN_LEFT : an % 3 == 0 ? ALIGN_RIGHT : ALIGN_CENTER;
+    for (int i = n - 1; i >= 0; i--) { const MkvLine *l = &ls[i]; MkvLine fl = *l; char cln[1024];
+      if (hiClean) { if (!strip_hi_text(fl.t, cln, sizeof cln)) continue; fl.t = cln; l = &fl; }
+      if (flat) { fl.an = 0; fl.x = fl.y = -1; fl.color = 0; l = &fl; }
+      subDrew = 1;
+      int an = l->an ? l->an : 2, al = an % 3 == 1 ? ALIGN_LEFT : an % 3 == 0 ? ALIGN_RIGHT : ALIGN_CENTER;
       if (l->x >= 0 && l->y >= 0) draw_mkv_line(l, l->x / 100 * SB_W, l->y / 100 * SB_H, px, col, ol, bo, al); /* placed by the file */
       else if (an >= 7) draw_mkv_line(l, al == ALIGN_LEFT ? 80 : al == ALIGN_RIGHT ? SB_W - 80 : SB_W / 2, 70, px, col, ol, bo, al);
       else if (an >= 4) draw_mkv_line(l, al == ALIGN_LEFT ? 80 : al == ALIGN_RIGHT ? SB_W - 80 : SB_W / 2, SB_H / 2, px, col, ol, bo, al);
@@ -3354,19 +3490,20 @@ static void draw_subs_lines(void) {
     const Cue *f[2]; int nf = 0;
     for (int i = lo - 1; i >= 0 && nf < 2; i--) { if (ix->maxE[i] < t) break; if (t >= P.cues[i].s && t <= P.cues[i].e) f[nf++] = &P.cues[i]; }
     if (nf == 2) { show[0] = f[1]; show[1] = f[0]; ns = 2; } else if (nf == 1) { show[0] = f[0]; ns = 1; } }
-  if (!ns) return; subDrew = 1;
+  if (!ns) return;
   if (!SL.shown) { SL.shown = 1; fprintf(stderr, "[subs] first line on screen %.1f s after the choice: \"%.40s\"\n", now_() - SL.at, show[0]->t); }
   const SubStyle *st = sub_style(); int px = st->px; uint32_t col = st->col, ol = st->ol; float bo = st->bo;
   float lh = px * 1.35f;
   /* the shown cues' lines, split and measured once while they stay up */
-  static struct { const Cue *a, *b; unsigned gen; int px, lines; char buf[4096]; char *lp[12]; float mw; } SC;
+  static struct { const Cue *a, *b; unsigned gen; int px, lines, hi; char buf[4096]; char *lp[12]; float mw; } SC;
   const Cue *ca = show[0], *cb = ns > 1 ? show[1] : NULL;
-  if (SC.a != ca || SC.b != cb || SC.gen != ix->gen || SC.px != px) { SC.a = ca; SC.b = cb; SC.gen = ix->gen; SC.px = px;
+  if (SC.a != ca || SC.b != cb || SC.gen != ix->gen || SC.px != px || SC.hi != hiClean) { SC.a = ca; SC.b = cb; SC.gen = ix->gen; SC.px = px; SC.hi = hiClean;
     char all[4096] = ""; for (int i = 0; i < ns; i++) { size_t l = strlen(all); snprintf(all + l, sizeof all - l, "%s%s", i ? "\n" : "", show[i]->t); }
-    SC.lines = 0; snprintf(SC.buf, sizeof SC.buf, "%s", all); for (char *c = strtok(SC.buf, "\n"); c && SC.lines < 12; c = strtok(NULL, "\n")) SC.lp[SC.lines++] = c;
+    SC.lines = 0;
+    if (hiClean) strip_hi_text(all, SC.buf, sizeof SC.buf); else snprintf(SC.buf, sizeof SC.buf, "%s", all);
+    for (char *c = strtok(SC.buf, "\n"); c && SC.lines < 12; c = strtok(NULL, "\n")) SC.lp[SC.lines++] = c;
     SC.mw = 0; for (int i = 0; i < SC.lines; i++) SC.mw = fmaxf(SC.mw, text_width(SC.lp[i], px, subw(), 0)); }
-  if (SC.mw > subWNow) subWNow = SC.mw;
-  sub_lines_draw(SC.lp, SC.lines, SC.mw, SB_H - bottom - SC.lines * lh, px, col, ol, bo);
+  if (SC.lines > 0) { subDrew = 1; if (SC.mw > subWNow) subWNow = SC.mw; sub_lines_draw(SC.lp, SC.lines, SC.mw, SB_H - bottom - SC.lines * lh, px, col, ol, bo); }
 }
 /* while the position is set: a sample line in the viewer's style where the subtitles will sit, when none shows */
 static void draw_subs_(void);

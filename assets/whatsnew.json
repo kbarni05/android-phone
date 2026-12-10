@@ -1,25 +1,25 @@
 {
-  "version": "1.2.10",
+  "version": "1.2.11",
   "items": [
     {
-      "icon": "set_lang",
-      "title": "Complete translations",
-      "text": "Every new setting, subtitle option and player tool is translated in all 27 languages."
+      "icon": "st_link",
+      "title": "Google Drive Sync QR & 1-Tap Pairing",
+      "text": "Show a native pairing QR code, paste a pairing link in 1 tap, or open the 60-second Google Drive setup wizard directly from Settings › Cloud sync."
     },
     {
-      "icon": "set_play",
-      "title": "2× Hold-to-Speed, Sleep Timer & Night Dimmer",
-      "text": "Long-press the video for instant 2× speed, plus Sleep timer, Instant replay, Scene bookmarks and OLED Night dimmer inside the Speed & Tools panel."
+      "icon": "st_audio",
+      "title": "Volume Boost (100%–200%) & Finish Time",
+      "text": "Tap tactile Volume Boost steps right inside the Audio panel and see when your movie finishes ('Ends at HH:MM') right above the seek bar."
     },
     {
       "icon": "ps_subs",
-      "title": "Subtitle tray filter, RTL & fine delay step",
-      "text": "Filter subtitles to chosen languages, auto-align RTL tracks, pick outline thickness/drop shadow, and configure your delay step."
+      "title": "Clean HI / SDH Subtitles & Previous Line Jump",
+      "text": "Automatically strip [music], (sound effects) and speaker tags from subtitles, or jump straight back to the previous spoken line from Speed & Tools."
     },
     {
-      "icon": "st_about",
-      "title": "Continue Watching fixes, Adult filter & Watch stats",
-      "text": "Fixed movies missing from Continue Watching, added Hide adult content, configurable Mark watched %, Binge-watch limit, and Watch stats in Settings › About."
+      "icon": "set_play",
+      "title": "A–B Scene Loop & Warm Night Filter",
+      "text": "Loop any scene between A and B with seek-bar markers and turn on the Warm or Candle amber blue-light filter for comfortable late-night watching."
     },
     "And much more."
   ],

@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 #include "phone/phone.h"
 #include "core/p2p.h"
 #include "core/keys.h"
@@ -156,12 +157,16 @@ static void a_dl(int a, int b) { (void)a; (void)b; if (dlMode == 2) { dlOpen = !
   char ep[200] = ""; { int se = 0, e = 0; const char *c = strchr(vid, ':'); if (c && sscanf(c, ":%d:%d", &se, &e) == 2) snprintf(ep, sizeof ep, "S%d E%d", se, e); }
   if (ph_dl_add_quiet(&it, vid, ep, st)) pplat_haptic(); } /* (a torrent playing: it keeps what plays from now on, the film as it is) */
 extern int player_sleep_status(int *endEp); extern void player_sleep_cycle(void); extern void player_instant_replay(void); extern void player_scene_bookmark(void); extern void player_oled_dim_cycle(void);
+extern void player_warm_night_cycle(void); extern void player_sub_jump(int dir); extern void player_ab_loop_toggle(void); extern int player_ab_loop_state(double *a, double *b);
 static int holdBoost; static float holdPrevSpeed = 1; static double holdDownAt; /* (mobile QoL: 2x hold-to-speed-boost) */
 static void a_tool(int a, int b) { (void)b; pplat_haptic_k(HK_TICK, 0.6f); keep();
   if (a == 1) player_sleep_cycle();
   else if (a == 2) { a_back(0, 0); player_instant_replay(); }
   else if (a == 3) { a_back(0, 0); player_scene_bookmark(); }
-  else if (a == 4) player_oled_dim_cycle(); }
+  else if (a == 4) player_oled_dim_cycle();
+  else if (a == 5) { a_back(0, 0); player_sub_jump(-1); }
+  else if (a == 6) player_ab_loop_toggle();
+  else if (a == 7) player_warm_night_cycle(); }
 static void a_zap(int sd, int b) { (void)b; keep(); live_zap(sd > 0 ? 1 : -1); pplat_haptic_k(HK_TICK, 0.6f); } /* a channel: the next one, or the one before */
 static void a_todl(int a, int b) { (void)a; (void)b; player_back(); app_go(SCR_DISC, NULL, 1); }
 #define TOPY 84.0f
@@ -213,6 +218,7 @@ static void a_panel(int kind, int b) { (void)b; if (panel == kind) { a_back(0, 0
 static const float SPEEDS[6] = { 0.5f, 0.75f, 1, 1.25f, 1.5f, 2 };
 static void a_speed(int i, int b) { (void)b; speed = SPEEDS[i]; pplat_rate(speed); }
 static void a_audmode(int m, int b) { (void)b; store_set("audioMode", m == 2 ? "night" : m == 1 ? "dialogue" : "off"); pplat_audio_mode(m); pplat_haptic_k(HK_PICK, 0.7f); keep(); }
+static void a_vboost(int idx, int b) { (void)b; static const float VB[5] = { 1.0f, 1.25f, 1.50f, 1.75f, 2.0f }; if (idx < 0 || idx > 4) return; vBoost = VB[idx]; int v = (int)(100 * vBoost + 0.5f); video_set_volume(v, 0); sentVol = v; pplat_haptic_k(HK_PICK, 0.7f); keep(); }
 static void a_xrtab(int i, int b) { (void)b; xrTab = i; xrPersonOn = 0; xrConfirmWork = -1; panV.pos = 0; pplat_haptic_k(HK_TICK, 0.5f); keep(); }
 static void a_xractor(int i, int b) { (void)b; if (i < 0 || i >= xrCN) return; xrPersonOn = 1; xrConfirmWork = -1; xrPersonTid = xrCTids[i]; snprintf(xrPName, sizeof xrPName, "%s", xrCNames[i]); snprintf(xrPRole, sizeof xrPRole, "%s", xrCRoles[i]); snprintf(xrPImg, sizeof xrPImg, "%s", xrCImgs[i]); panV.pos = 0; pplat_haptic_k(HK_PICK, 0.7f); keep(); }
 static void a_xrwork(int i, int b) { (void)b; xrConfirmWork = (xrConfirmWork == i) ? -1 : i; pplat_haptic_k(HK_TICK, 0.5f); keep(); }
@@ -774,7 +780,32 @@ static float audio_mode_draw(float x, float y, float w) {
   const char *hint = cur == 2 ? T("Reduces loud bass & explosions while keeping voices clear") : cur == 1 ? T("Boosts vocal frequencies for clearer speech") : T("Original untouched audio output");
   int hpx = ph_font_px(22);
   int nl = text_draw_wrapped(hint, x + 12, y, w - 24, 2, hpx, 500, WHITE_A(155), 0, ALIGN_START, text_line_height(hpx) + 4);
-  return y + nl * (text_line_height(hpx) + 4) + 12;
+  y += nl * (text_line_height(hpx) + 4) + 22;
+  /* Volume boost 5-step pill (100% .. 200%) synced with swipe-up boost */
+  text_draw(T("Volume boost"), x + 10, y + 6, ph_font_px(24), 800, ACC2, 1.2f, w - 24, ALIGN_START);
+  gfx_rect(x + 8, y + 44, w - 16, 1, WHITE_A(22));
+  y += 58;
+  int vbCur = vBoost >= 1.87f ? 4 : vBoost >= 1.62f ? 3 : vBoost >= 1.37f ? 2 : vBoost >= 1.12f ? 1 : 0;
+  static Tween vbSeg; static int vbSeen;
+  if (!vbSeen) { tween_set(&vbSeg, (float)vbCur); vbSeen = 1; } else tween_to(&vbSeg, (float)vbCur, 0.24f, EASE_WEB);
+  tween_tick(&vbSeg, phDt);
+  float vbh = 68, vbw = w / 5.0f;
+  gfx_rrect(x, y, w, vbh, vbh / 2, WHITE_A(12));
+  gfx_ring(x, y, w, vbh, vbh / 2, 1.2f, WHITE_A(28));
+  float vpx = x + 3 + vbSeg.v * vbw, vpw = vbw - 6;
+  uint32_t vbCol = vbCur > 0 ? RGBA(0xf5, 0x65, 0x42, 232) : col_alpha(ACC, 0.90f);
+  gfx_shadow(vpx, y + 6, vpw, vbh - 6, (vbh - 6) / 2, 12, BLACK_A(80));
+  gfx_rrect(vpx, y + 3, vpw, vbh - 6, (vbh - 6) / 2, vbCol);
+  gfx_rrect_v(vpx, y + 3, vpw, vbh - 6, (vbh - 6) / 2, WHITE_A(40), WHITE_A(0));
+  gfx_ring(vpx, y + 3, vpw, vbh - 6, (vbh - 6) / 2, 1.2f, WHITE_A(80));
+  static const char *const VBL[5] = { "100%", "125%", "150%", "175%", "200%" };
+  int vfp = ph_font_px(22);
+  for (int i = 0; i < 5; i++) {
+    float cx = x + i * vbw, k = clampf(1 - fabsf(vbSeg.v - (float)i), 0, 1);
+    text_draw(VBL[i], cx + vbw / 2, y + vbh / 2 - text_line_height(vfp) / 2.0f, vfp, 800, col_mix(WHITE_A(220), vbCur > 0 ? WHITE_A(255) : ACC_FG, k), 0, vbw - 8, ALIGN_CENTER);
+    phit(cx, y, vbw, vbh, a_vboost, i, 0);
+  }
+  return y + vbh + 18;
 }
 static void panel_draw(void) {
   float a = panA.v; if (a <= 0.01f) return; int kind = panel ? panel : shownKind;
@@ -859,11 +890,20 @@ static void panel_draw(void) {
       else snprintf(sl, sizeof sl, "%s", T("Off"));
       int dm = atoi(store_get("oledDim", "0")); char dl[24];
       if (dm > 0) snprintf(dl, sizeof dl, "%d%%", dm); else snprintf(dl, sizeof dl, "%s", T("Off"));
+      const char *wn = store_get("warmNight", "off");
+      const char *wnl = !strcmp(wn, "candle") ? T("Candle") : !strcmp(wn, "warm") ? T("Warm") : T("Off");
+      double aba = -1, abb = -1; int abst = player_ab_loop_state(&aba, &abb); char abl[48];
+      if (abst == 2) { char fa[16], fb[16]; fmt(aba, fa, sizeof fa); fmt(abb, fb, sizeof fb); snprintf(abl, sizeof abl, "%s \xe2\x80\x93 %s", fa, fb); }
+      else if (abst == 1) { char fa[16]; fmt(aba, fa, sizeof fa); snprintf(abl, sizeof abl, "A: %s", fa); }
+      else snprintf(abl, sizeof abl, "%s", T("Off"));
       y += 14;
       y += row_item(x, y, w, T("Sleep timer"), sl, NULL, sm > 0 || epEnd, 0, a_tool, 1, 0);
       y += row_item(x, y, w, T("Instant replay (-10 s)"), NULL, NULL, 0, 0, a_tool, 2, 0);
+      y += row_item(x, y, w, T("Previous subtitle line"), NULL, NULL, 0, 0, a_tool, 5, 0);
+      y += row_item(x, y, w, T("A-B loop"), abl, NULL, abst > 0, 0, a_tool, 6, 0);
       y += row_item(x, y, w, T("Scene bookmark"), NULL, NULL, 0, 0, a_tool, 3, 0);
       y += row_item(x, y, w, T("Night dimmer"), dl, NULL, dm > 0, 0, a_tool, 4, 0);
+      y += row_item(x, y, w, T("Warm night filter"), wnl, NULL, strcmp(wn, "off") != 0, 0, a_tool, 7, 0);
     }
   }
   else if (tk == 2 || tk == 5) { int n = player_src_count(), gi = -1, shown = 0; if (!n) { spinner(px + pw / 2, y + 60, 20); y += 120; }
@@ -1067,7 +1107,17 @@ void phone_player_draw(void) {
     char tl[24], tr[24]; fmt(t, tl, sizeof tl); fmt(d > t ? d - t : 0, tr + 1, sizeof tr - 1); tr[0] = '-'; if (d <= 0) snprintf(tr, sizeof tr, "--:--");
     int tpx = ph_font_px(28);
     if (lv) { snprintf(tr, sizeof tr, "%s", T("LIVE")); text_draw(tr, x1 + 24, by - text_line_height(tpx) / 2.0f + 2, tpx, 800, RGB(0xff, 0x4d, 0x4d), 0.5f, 0, ALIGN_START); }
-    else { text_draw(tl, x0 - 24, by - text_line_height(tpx) / 2.0f + 2, tpx, 700, WHITE_A(235), 0, 0, ALIGN_END); text_draw(tr, x1 + 24, by - text_line_height(tpx) / 2.0f + 2, tpx, 700, WHITE_A(200), 0, 0, ALIGN_START); }
+    else { text_draw(tl, x0 - 24, by - text_line_height(tpx) / 2.0f + 2, tpx, 700, WHITE_A(235), 0, 0, ALIGN_END); text_draw(tr, x1 + 24, by - text_line_height(tpx) / 2.0f + 2, tpx, 700, WHITE_A(200), 0, 0, ALIGN_START);
+      if (d > 0 && d > t) { /* quiet finish-time ("Ends at HH:MM") above right end of bar */
+        double rem = (d - t) / (speed > 0.2f ? speed : 1.0f);
+        time_t endT = time(NULL) + (time_t)rem; struct tm tm; localtime_r(&endT, &tm);
+        char hm[16]; int h12 = !strcmp(store_get("clockFormat", "24"), "12");
+        if (h12) { int hr = tm.tm_hour % 12; if (!hr) hr = 12; snprintf(hm, sizeof hm, "%d:%02d %s", hr, tm.tm_min, tm.tm_hour >= 12 ? "PM" : "AM"); }
+        else snprintf(hm, sizeof hm, "%02d:%02d", tm.tm_hour, tm.tm_min);
+        const char *ends = T1("Ends at {t}", "t", hm);
+        int epx = ph_font_px(21);
+        text_draw(ends, SB_W - 46, by - 46, epx, 600, WHITE_A(168), 0.4f, 0, ALIGN_END);
+      } }
     float pd = d > 0 ? clampf((float)(t / d), 0, 1) : 0;
     if (lv) { gfx_rrect(x0, by - 5, bw, 10, 5, RGB(0xff, 0x4d, 0x4d)); } else {
     float pb = d > 0 ? (float)(player_buffered() / d) : 0; pb = clampf(pb, 0, 1); float th = G.mode == 4 || G.mode == 1 ? 14 : 10;
@@ -1077,7 +1127,17 @@ void phone_player_draw(void) {
     gfx_rrect(x0, by - th / 2, bw * pb, th, th / 2, WHITE_A(90)); gfx_rrect(x0, by - th / 2, bw * pd, th, th / 2, ACC);
     if (d > 0) { extern int player_marks(double *s, double *e, int max); double ms[3], me[3]; int nm = player_marks(ms, me, 3); /* the intro, the recap, the credits: marked on the bar */
       for (int q = 0; q < nm; q++) { float mx0 = x0 + bw * (float)clampf((float)(ms[q] / d), 0, 1), mx1 = x0 + bw * (float)clampf((float)(me[q] / d), 0, 1); if (mx1 - mx0 < 6) mx1 = mx0 + 6;
-        gfx_rrect(mx0, by - th / 2 - 1, mx1 - mx0, th + 2, (th + 2) / 2, col_alpha(ACC2 | 0xff000000u, 0.55f)); gfx_rect(mx0, by - th / 2 - 5, 2.5f, th + 10, WHITE_A(200)); } }
+        gfx_rrect(mx0, by - th / 2 - 1, mx1 - mx0, th + 2, (th + 2) / 2, col_alpha(ACC2 | 0xff000000u, 0.55f)); gfx_rect(mx0, by - th / 2 - 5, 2.5f, th + 10, WHITE_A(200)); }
+      double aba = -1, abb = -1; int abst = player_ab_loop_state(&aba, &abb);
+      if (abst > 0) {
+        float ax = x0 + bw * clampf((float)(aba / d), 0, 1);
+        if (abst == 2 && abb > aba) {
+          float bx2 = x0 + bw * clampf((float)(abb / d), 0, 1);
+          gfx_rrect(ax, by - th / 2 - 2, fmaxf(6, bx2 - ax), th + 4, (th + 4) / 2, RGBA(251, 191, 36, 175));
+          gfx_rrect(bx2 - 2.5f, by - th / 2 - 9, 5, th + 18, 2.5f, RGB(251, 191, 36));
+        }
+        gfx_rrect(ax - 2.5f, by - th / 2 - 9, 5, th + 18, 2.5f, RGB(251, 191, 36));
+      } }
     float kr = G.mode == 4 || G.mode == 1 ? 24 : 16; gfx_shadow(x0 + bw * pd - kr, by - kr + 3, 2 * kr, 2 * kr, kr, 10, BLACK_A(120)); gfx_circle(x0 + bw * pd, by, kr, WHITE_A(250));
     } /* (not live) */
     if (G.mode == 4 && !lv) { stripT = t; stripFrom = 0; stripDelta = 0; }
@@ -1196,13 +1256,24 @@ void phone_player_draw(void) {
       float pull = ph < 0.55f ? sinf(ph / 0.55f * (float)M_PI * 0.5f) : 1 - (ph - 0.55f) / 0.45f; pull = pull * pull * (3 - 2 * pull);
       gfx_opacity_push(hintA.v); gfx_rrect(cx - 34, y + 2 + 12 * pull, 68, 7, 3.5f, BLACK_A(60)); gfx_rrect(cx - 34, y + 12 * pull, 68, 7, 3.5f, WHITE_A((int)(150 + 80 * (1 - pull))));
       text_draw(ht, cx + 1, y + 34 + 1, 22, 600, BLACK_A(90), 0.8f, 0, ALIGN_CENTER); text_draw(ht, cx, y + 34, 22, 600, WHITE_A(200), 0.8f, 0, ALIGN_CENTER); gfx_opacity_pop(); } }
-  { int epEnd = 0, sm = player_sleep_status(&epEnd); if ((sm > 0 || epEnd) && a > 0.01f) { /* (live sleep timer badge top-right) */
+  { int epEnd = 0, sm = player_sleep_status(&epEnd); float topPillY = TOPY + TOPR + 18;
+    if ((sm > 0 || epEnd) && a > 0.01f) { /* (live sleep timer badge top-right) */
       char sb[64]; if (epEnd) snprintf(sb, sizeof sb, "%s", T("Sleep timer: End of episode"));
       else { char mn[12]; snprintf(mn, sizeof mn, "%d", sm); snprintf(sb, sizeof sb, "%s", T1("Sleep in {n} min", "n", mn)); }
-      float sw = text_width(sb, 22, 700, 0) + 32, sh = 42, sx = SB_W - 40 - sw, sy = TOPY + TOPR + 18;
+      float sw = text_width(sb, 22, 700, 0) + 32, sh = 42, sx = SB_W - 40 - sw, sy = topPillY;
       gfx_opacity_push(a); pglass(sx, sy, sw, sh, sh / 2, BLACK_A(80), BLACK_A(130), 0, 0);
       gfx_ring(sx, sy, sw, sh, sh / 2, 1.2f, WHITE_A(44));
       text_draw(sb, sx + sw / 2, sy + sh / 2 - text_line_height(22) / 2.0f, 22, 700, WHITE_A(235), 0, 0, ALIGN_CENTER);
+      gfx_opacity_pop(); topPillY += sh + 10; }
+    double aba = -1, abb = -1; int abst = player_ab_loop_state(&aba, &abb);
+    if (abst > 0 && !live_now() && a > 0.01f) {
+      char fa[16], fb[16], ab[56]; fmt(aba, fa, sizeof fa);
+      if (abst == 2) { fmt(abb, fb, sizeof fb); snprintf(ab, sizeof ab, "A-B  %s \xe2\x80\x93 %s", fa, fb); }
+      else snprintf(ab, sizeof ab, "A-B  %s \xe2\x80\x93 ...", fa);
+      float sw = text_width(ab, 22, 800, 0) + 34, sh = 42, sx = SB_W - 40 - sw, sy = topPillY;
+      gfx_opacity_push(a); pglass(sx, sy, sw, sh, sh / 2, RGBA(42, 30, 8, 155), RGBA(32, 22, 6, 175), 0, 0);
+      gfx_ring(sx, sy, sw, sh, sh / 2, 1.3f, RGBA(251, 191, 36, 165));
+      text_draw(ab, sx + sw / 2, sy + sh / 2 - text_line_height(22) / 2.0f, 22, 800, RGB(253, 211, 77), 0, 0, ALIGN_CENTER);
       gfx_opacity_pop(); } }
   /* (mobile QoL: 2x Hold-to-Speed-Boost while finger stays still on picture) */
   if (G.on && !G.mode && !locked && !panel && !live_now() && player_live() && !player_paused() && holdDownAt > 0 && hypotf(G.x - G.x0, G.y - G.y0) < 24 && app_now() - holdDownAt > 0.45 && !holdBoost) {
@@ -1214,6 +1285,7 @@ void phone_player_draw(void) {
     text_draw(bl, SB_W / 2, by + bh / 2 - text_line_height(28) / 2.0f, 28, 800, WHITE_A(250), 0, 0, ALIGN_CENTER);
   }
   { int dim = atoi(store_get("oledDim", "0")); if (dim > 0 && player_live()) { if (dim > 60) dim = 60; gfx_rect(0, 0, SB_W, SB_H, BLACK_A((dim * 255) / 100)); } } /* (Night Mode / OLED dimmer) */
+  { const char *wn = store_get("warmNight", "off"); if (player_live()) { if (!strcmp(wn, "warm")) gfx_rect(0, 0, SB_W, SB_H, RGBA(255, 148, 42, 26)); else if (!strcmp(wn, "candle")) gfx_rect(0, 0, SB_W, SB_H, RGBA(255, 128, 28, 48)); } } /* (Warm night blue-light filter) */
   /* (swiped away: the page under comes up through it: app.c draws it over the film as closeShade grows) */
 }
 int phone_player_tap(float x, float y) { (void)x; (void)y; return 0; }

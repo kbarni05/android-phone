@@ -35,6 +35,7 @@ void board_invalidate(void); /* (the phone's Home: rows built again on its next 
 #include "core/homeslots.h"
 #include "core/live.h"
 #include "ui/face.h"
+#include "ui/qr.h"
 #include "screens/whos.h"
 
 typedef struct { const char *v, *lb; } Opt;
@@ -103,7 +104,7 @@ static float row_base(float y, const char *icon, uint32_t tint, const char *labe
 static void nav_row(float y, const char *icon, uint32_t tint, const char *label, const char *sub, int page) { rres = 80; row_base(y, icon, tint, label, sub, RH); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100)); hit_act(gx, y, gw, RH, page_act, page, 0); }
 /* a switch: the key holds "true" / "false" */
 static const char *swKeys[32]; static int nsw;
-static void sw_act(int i, int b) { (void)b; const char *k = swKeys[i]; int def = strcmp(k, "nerdStats") != 0 && strcmp(k, "dlWifi") != 0 && strcmp(k, "seekPreviewsTorrent") != 0; /* (the ones off unless switched on) */ store_set(k, store_bool(k, def) ? "false" : "true"); if (!strcmp(k, "accent")) accent_apply(); if (!strcmp(k, "dlHdr")) store_set("dlQuality", "custom");
+static void sw_act(int i, int b) { (void)b; const char *k = swKeys[i]; int def = strcmp(k, "nerdStats") != 0 && strcmp(k, "dlWifi") != 0 && strcmp(k, "seekPreviewsTorrent") != 0 && strcmp(k, "subsStripHi") != 0; /* (the ones off unless switched on) */ store_set(k, store_bool(k, def) ? "false" : "true"); if (!strcmp(k, "accent")) accent_apply(); if (!strcmp(k, "dlHdr")) store_set("dlQuality", "custom");
   if (!strcmp(k, "traktRows") || !strcmp(k, "traktMarks") || !strcmp(k, "traktCw")) board_invalidate(); } /* (Trakt's rows, marks and pauses come and go on Home) */
 static void sw_row(float y, const char *label, const char *sub, const char *key, int def) { rres = 124; row_base(y, NULL, 0, label, sub, RH); switch_draw(gx + gw - 26 - 82, y + RH / 2 - 23, store_bool(key, def)); if (nsw < 32) { swKeys[nsw] = key; hit_act(gx, y, gw, RH, sw_act, nsw, 0); nsw++; } }
 /* a choice among options: a sheet */
@@ -637,6 +638,44 @@ static void sync_now_act(int a, int b) { (void)a; (void)b; pplat_haptic_k(HK_PIC
 static void sync_pull_act(int a, int b) { (void)a; (void)b; pplat_haptic_k(HK_PICK, 0.7f); setsync_pull(); }
 static void sync_push_act(int a, int b) { (void)a; (void)b; pplat_haptic_k(HK_PICK, 0.7f); setsync_push(); }
 static void sync_clear_act(int a, int b) { (void)a; (void)b; setsync_clear_config(); pplat_haptic_k(HK_TICK, 0.6f); toast(T("Cloud sync cleared"), 2000, NULL); }
+static char syncQrUri[768];
+static void sync_qr_copy(int a, int b) {
+  (void)a; (void)b; if (!syncQrUri[0]) return;
+  SDL_SetClipboardText(syncQrUri); pplat_haptic_k(HK_POP, 0.8f); toast(T("Pairing link copied"), 2000, NULL);
+}
+static void sync_qr_draw(float a) {
+  float qsz = fminf(SB_W - 2 * PAD - 120, 460.0f);
+  if (qsz < 240.0f) qsz = 240.0f;
+  float h = 152 + qsz + 186 + INS_B;
+  if (h > SB_H - INS_T - 20) { qsz = fmaxf(200.0f, SB_H - INS_T - 20 - 338 - INS_B); h = 152 + qsz + 186 + INS_B; }
+  float y = sheet_panel(h, a);
+  text_draw(T("Sync pairing QR code"), SB_W / 2, y + 40, F_H2, 800, TXT, -0.2f, SB_W - 2 * PAD, ALIGN_CENTER);
+  text_draw(setsync_backend_name(), SB_W / 2, y + 92, F_SMALL, 700, ACC2, 0.3f, SB_W - 2 * PAD, ALIGN_CENTER);
+  float qx = (SB_W - qsz) / 2, qy = y + 142;
+  gfx_shadow(qx, qy + 8, qsz, qsz, 24, 28, BLACK_A(110));
+  if (syncQrUri[0]) qr_draw(syncQrUri, qx, qy, qsz, 24, 18);
+  text_draw_wrapped(T("Scan with your phone to copy your Cloud Sync link in 1 tap"), SB_W / 2, qy + qsz + 18, SB_W - 2 * PAD - 20, 2, F_SMALL - 1, 500, TXT3, 0, ALIGN_CENTER, 28);
+  button(PAD, y + h - INS_B - 104, SB_W - 2 * PAD, 84, "st_link", T("Copy pairing link"), 1, sync_qr_copy, 0, 0);
+}
+static const PhSheet syncQrSheet = { sync_qr_draw, NULL, NULL };
+static void sync_pair_paste(int a, int b) {
+  (void)a; (void)b; char *clip = SDL_GetClipboardText();
+  int ok = clip && setsync_import_pair(clip);
+  SDL_free(clip);
+  if (!ok) { toast(T("Copy a pairing link first"), 2600, NULL); return; }
+  pplat_haptic_k(HK_POP, 0.85f);
+  toast(T("Pairing link applied \xe2\x80\x94 syncing\xe2\x80\xa6"), 2200, NULL);
+  setsync_now();
+}
+static void sync_qr_open(int a, int b) {
+  (void)a; (void)b;
+  if (!setsync_pair_uri(syncQrUri, sizeof syncQrUri)) { toast(T("Cloud sync not configured"), 2200, NULL); return; }
+  pplat_haptic_k(HK_PICK, 0.7f); ph_sheet_open(&syncQrSheet);
+}
+static void sync_guide_open(int a, int b) {
+  (void)a; (void)b; pplat_haptic_k(HK_TICK, 0.6f);
+  if (!pplat_open_url("https://kbarni05.github.io/webos/sync.html")) toast("https://kbarni05.github.io/webos/sync.html", 3000, NULL);
+}
 static float sync_page(float y) {
   int cfg = setsync_configured();
   char stLine[180]; setsync_status(stLine, sizeof stLine);
@@ -652,6 +691,11 @@ static float sync_page(float y) {
     char devLn[96]; snprintf(devLn, sizeof devLn, "ID: %s", setsync_device_id());
     text_draw(devLn, gx + 26, y + 124, F_SMALL - 1, 600, TXT3, 0, gw - 52, ALIGN_START);
     y = grp_end(); }
+  /* Quick QR Pairing & Google Drive Wizard card */
+  grp(y, 2 + (cfg ? 1 : 0));
+  act_row(y, "st_link", TINT_GREEN, T("Paste pairing QR / link"), NULL, sync_pair_paste, 0); y += RH;
+  if (cfg) { act_row(y, "st_new", TINT_PURPLE, T("Show pairing QR code"), NULL, sync_qr_open, 0); y += RH; }
+  act_row(y, "ph_ext", TINT_BLUE, T("Google Drive setup guide"), NULL, sync_guide_open, 0); y = grp_end();
   /* Setup card */
   const char *u = store_root_get("syncUrl", ""), *c = store_root_get("syncCode", "");
   int hasC = c && c[0];
@@ -734,7 +778,8 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         static const Opt AMO[] = { { "off", "Normal" }, { "dialogue", "Dialogue Boost" }, { "night", "Night Audio" } };
         static const Opt NCO2[] = { { "auto", "Smart (Auto)" }, { "1500", "1.5 s (Low latency)" }, { "3000", "3 s (Balanced)" }, { "5000", "5 s (Generous)" }, { "8000", "8 s (Maximum)" } };
         static const Opt SLBO[] = { { "auto", "Auto" }, { "hun", "Hungarian" }, { "eng", "English" }, { "ger", "German" }, { "fre", "French" }, { "spa", "Spanish" }, { "ita", "Italian" }, { "pol", "Polish" }, { "cze", "Czech" }, { "slo", "Slovak" }, { "rum", "Romanian" }, { "off", "Off" } };
-        grp(y, 13);
+        static const Opt WNO[] = { { "off", "Off" }, { "warm", "Warm" }, { "candle", "Candle" } };
+        grp(y, 14);
         ch_row(y, T("Preferred stream language"), NULL, "streamLangBoost", SLBO, N(SLBO), "auto"); y += RH;
         ch_row(y, T("Sound mode"), NULL, "audioMode", AMO, N(AMO), "off"); y += RH;
         ch_row(y, T("Buffer read-ahead"), NULL, "netCacheMs", NCO2, N(NCO2), "auto"); y += RH;
@@ -743,15 +788,17 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         ch_row(y, T("Next episode countdown"), NULL, "nextCountdown", NCO, N(NCO), "10"); y += RH;
         ch_row(y, T("Binge-watch limit"), NULL, "bingeLimit", BLO, N(BLO), "0"); y += RH;
         ch_row(y, T("Night dimmer"), NULL, "oledDim", DMO, N(DMO), "0"); y += RH;
+        ch_row(y, T("Warm night filter"), NULL, "warmNight", WNO, N(WNO), "off"); y += RH;
         ch_row(y, T("Addon timeout"), NULL, "addonTimeout", ATO, N(ATO), "60"); y += RH;
         ch_row(y, T("Upcoming episodes calendar"), NULL, "upcomingDays", UPO, N(UPO), "30"); y += RH;
         ch_row(y, T("Metadata & poster priority"), NULL, "metaSource", MSO, N(MSO), "auto"); y += RH;
         sw_row(y, T("Hide adult content"), NULL, "hideAdult", 1); y += RH;
         ch_row(y, T("Torrent connections"), NULL, "p2pTcpOnly", TC, N(TC), "auto"); y = grp_end(); }
       break; }
-    case P_SUBS: title = T("Subtitles"); y = sub_preview(y); grp(y, 16);
+    case P_SUBS: title = T("Subtitles"); y = sub_preview(y); grp(y, 17);
       ch_row(y, T("Default subtitles"), NULL, "subsLang", LANGS, N(LANGS), ""); y += RH;
       { static const Opt SM[] = { { "all", "All subtitles" }, { "forced", "Forced only" } }; ch_row(y, T("Subtitle preference"), NULL, "subsMode", SM, N(SM), "all"); y += RH; } /* (PR #50, from LG: a forced track only, the lines in another language and the signs) */
+      sw_row(y, T("Clean HI / SDH subtitles"), NULL, "subsStripHi", 0); y += RH;
       { static const Opt SF[] = { { "all", "All" }, { "def", "Default language only" }, { "def+eng", "Default + English" }, { "eng", "English" }, { "eng,fre,gre", "English, French, Greek" }, { "eng,spa", "English, Spanish" }, { "eng,ara", "English, Arabic" }, { "eng,heb", "English, Hebrew" }, { "eng,ger", "English, German" }, { "eng,ita", "English, Italian" }, { "eng,por", "English, Portuguese" }, { "eng,tur", "English, Turkish" }, { "eng,dut", "English, Dutch" }, { "eng,pol", "English, Polish" }, { "eng,rum", "English, Romanian" }, { "eng,rus", "English, Russian" } };
         ch_row(y, T("Subtitles shown"), NULL, "subsTrayFilter", SF, N(SF), "all"); y += RH; }
       { static const Opt SA[] = { { "auto", "Auto" }, { "center", "Center" }, { "left", "Left" }, { "right", "Right" } };
