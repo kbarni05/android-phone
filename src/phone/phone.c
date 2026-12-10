@@ -292,12 +292,13 @@ float sheet_panel(float h, float a) {
   return y;
 }
 /* a list of choices */
-static struct { char title[128]; char l[14][128]; int n, cur, wt[14]; void (*pick)(int); Scroll v; } CH; /* wt: a row's own weight (a font's name in that font), 0 the list's */
+#define CH_MAX 72 /* (a list of every language: 60 and more; it scrolls) */
+static struct { char title[128]; char l[CH_MAX][128]; int n, cur, wt[CH_MAX], first; void (*pick)(int); Scroll v; } CH; /* wt: a row's own weight (a font's name in that font), 0 the list's */
 static void ch_act(int i, int b) { (void)b; ph_sheet_close(); if (CH.pick) CH.pick(i); }
 static void ch_draw(float a) {
   float rowH = 92, listH = CH.n * rowH, maxList = SB_H * 0.6f; if (listH > maxList) listH = maxList; float h = 116 + listH + INS_B + 24, y = sheet_panel(h, a), x0 = 12 + 20, xw = SB_W - 2 * x0;
   text_draw(CH.title, SB_W / 2, y + 40, F_BODY + 2, 800, TXT, -0.2f, SB_W - 2 * PAD, ALIGN_CENTER);
-  float top = y + 100; gfx_clip_push(0, top, SB_W, listH); CH.v.max = CH.n * rowH - listH; scroll_tick(&CH.v); ph_drag(0, top, SB_W, listH, &CH.v, 1);
+  float top = y + 100; gfx_clip_push(0, top, SB_W, listH); CH.v.max = CH.n * rowH - listH; if (CH.first) { CH.first = 0; float p = CH.cur * rowH - listH / 2 + rowH / 2; if (p > CH.v.max) p = CH.v.max; if (p < 0) p = 0; CH.v.pos = p; } /* (the picked one in view as it opens) */ scroll_tick(&CH.v); ph_drag(0, top, SB_W, listH, &CH.v, 1);
   gfx_rrect(x0, top - CH.v.pos, xw, CH.n * rowH, 26, WHITE_A(10)); /* the list's own group, as on a phone's settings */
   for (int i = 0; i < CH.n; i++) { float ry = top + i * rowH - CH.v.pos; if (ry + rowH < top || ry > top + listH) continue; int on = i == CH.cur;
     { float pk = press_k(x0, ry, xw, rowH); if (pk > 0) gfx_rrect(x0, ry, xw, rowH, i == 0 || i == CH.n - 1 ? 26 : 0, WHITE_A((int)(22 * pk))); }
@@ -309,8 +310,8 @@ static void ch_draw(float a) {
 }
 static const PhSheet chSheet = { ch_draw, NULL, NULL };
 void choices_open(const char *title, const char **lines, int n, int cur, void (*pick)(int i)) {
-  snprintf(CH.title, sizeof CH.title, "%s", title); CH.n = n > 14 ? 14 : n; for (int i = 0; i < CH.n; i++) snprintf(CH.l[i], sizeof CH.l[i], "%s", lines[i]); CH.cur = cur; CH.pick = pick; memset(&CH.v, 0, sizeof CH.v); memset(CH.wt, 0, sizeof CH.wt); ph_sheet_open(&chSheet); }
-void choices_weights(const int *wt, int n) { for (int i = 0; i < n && i < 14; i++) CH.wt[i] = wt[i]; } /* (after choices_open: each row in its own font) */
+  snprintf(CH.title, sizeof CH.title, "%s", title); CH.n = n > CH_MAX ? CH_MAX : n; for (int i = 0; i < CH.n; i++) snprintf(CH.l[i], sizeof CH.l[i], "%s", lines[i]); CH.cur = cur; CH.pick = pick; memset(&CH.v, 0, sizeof CH.v); CH.first = cur > 0 && cur < CH.n; memset(CH.wt, 0, sizeof CH.wt); ph_sheet_open(&chSheet); }
+void choices_weights(const int *wt, int n) { for (int i = 0; i < n && i < CH_MAX; i++) CH.wt[i] = wt[i]; } /* (after choices_open: each row in its own font) */
 int choices_up(void) { return sheet == &chSheet; }
 
 /* ---- the bar at the bottom: the profile (or Back) on the left, the three places in a glass pill, Search and

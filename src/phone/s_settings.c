@@ -105,26 +105,28 @@ static void nav_row(float y, const char *icon, uint32_t tint, const char *label,
 /* a switch: the key holds "true" / "false" */
 static const char *swKeys[32]; static int nsw;
 static void sw_act(int i, int b) { (void)b; const char *k = swKeys[i]; int def = strcmp(k, "nerdStats") != 0 && strcmp(k, "dlWifi") != 0 && strcmp(k, "seekPreviewsTorrent") != 0 && strcmp(k, "subsStripHi") != 0; /* (the ones off unless switched on) */ store_set(k, store_bool(k, def) ? "false" : "true"); if (!strcmp(k, "accent")) accent_apply(); if (!strcmp(k, "dlHdr")) store_set("dlQuality", "custom");
-  if (!strcmp(k, "traktRows") || !strcmp(k, "traktMarks") || !strcmp(k, "traktCw")) board_invalidate(); } /* (Trakt's rows, marks and pauses come and go on Home) */
+  if (!strcmp(k, "traktRows") || !strcmp(k, "traktMarks") || !strcmp(k, "traktCw") || !strcmp(k, "hideAdult")) board_invalidate(); } /* (Trakt's rows, marks and pauses come and go on Home) */
 static void sw_row(float y, const char *label, const char *sub, const char *key, int def) { rres = 124; row_base(y, NULL, 0, label, sub, RH); switch_draw(gx + gw - 26 - 82, y + RH / 2 - 23, store_bool(key, def)); if (nsw < 32) { swKeys[nsw] = key; hit_act(gx, y, gw, RH, sw_act, nsw, 0); nsw++; } }
 /* a choice among options: a sheet */
 static const char *chKeys[32]; static const Opt *chOpts[32]; static int chN[32], nch;
 static double arPickAt; /* the Arabic font being picked (its list up, or just picked): the preview's line in Arabic */
-static void ch_pick(int i) { if (i < 0 || i >= S.pickN) return; store_set(chKeys[S.pickKey], S.pickOpts[i].v); if (!strcmp(chKeys[S.pickKey], "p2pTcpOnly")) { extern void p2p_connections_changed(void); p2p_connections_changed(); } if (!strcmp(chKeys[S.pickKey], "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(S.pickOpts[i].v, "orig") ? "true" : "false"); /* (kept for older TVs and builds) */ if (!strcmp(chKeys[S.pickKey], "subsFontAr")) arPickAt = app_now(); if (!strcmp(chKeys[S.pickKey], "dlMaxRes") || !strcmp(chKeys[S.pickKey], "dlRate")) store_set("dlQuality", "custom"); /* (a choice of its own: the profile is theirs) */ if (!strcmp(chKeys[S.pickKey], "accent")) accent_apply(); if (!strcmp(chKeys[S.pickKey], "uiScale")) { extern void phone_relayout(void); phone_relayout(); } if (!strcmp(chKeys[S.pickKey], "uiTextSize")) phone_text_scale_changed(); if (!strcmp(chKeys[S.pickKey], "audioMode")) { const char *am = S.pickOpts[i].v; pplat_audio_mode(!strcmp(am, "night") ? 2 : !strcmp(am, "dialogue") ? 1 : 0); } if (!strcmp(chKeys[S.pickKey], "netCacheMs")) { const char *cm = S.pickOpts[i].v; pplat_set_cache(!strcmp(cm, "auto") ? 0 : atoi(cm)); } }
+static void ch_pick(int i) { if (i < 0 || i >= S.pickN) return; store_set(chKeys[S.pickKey], S.pickOpts[i].v); if (!strcmp(chKeys[S.pickKey], "p2pTcpOnly")) { extern void p2p_connections_changed(void); p2p_connections_changed(); } if (!strcmp(chKeys[S.pickKey], "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(S.pickOpts[i].v, "orig") ? "true" : "false"); /* (kept for older TVs and builds) */ if (!strcmp(chKeys[S.pickKey], "subsFontAr")) arPickAt = app_now(); if (!strcmp(chKeys[S.pickKey], "dlMaxRes") || !strcmp(chKeys[S.pickKey], "dlRate")) store_set("dlQuality", "custom"); /* (a choice of its own: the profile is theirs) */ if (!strcmp(chKeys[S.pickKey], "accent")) accent_apply(); if (!strcmp(chKeys[S.pickKey], "uiScale")) { extern void phone_relayout(void); phone_relayout(); } if (!strcmp(chKeys[S.pickKey], "uiTextSize")) phone_text_scale_changed(); if (!strcmp(chKeys[S.pickKey], "audioMode")) { const char *am = S.pickOpts[i].v; pplat_audio_mode(!strcmp(am, "night") ? 2 : !strcmp(am, "dialogue") ? 1 : 0); } if (!strcmp(chKeys[S.pickKey], "netCacheMs")) { const char *cm = S.pickOpts[i].v; pplat_set_cache(!strcmp(cm, "auto") ? 0 : atoi(cm)); } if (!strcmp(chKeys[S.pickKey], "metaSource") || !strcmp(chKeys[S.pickKey], "upcomingDays")) board_invalidate(); }
 #define AR_SAMPLE "\xd9\x85\xd8\xb1\xd8\xad\xd8\xa8\xd8\xa7" /* (the Arabic fonts' sample, the same word everywhere: مرحبا) */
 static int font_wt(const char *key, const char *v, int w) { if (!strcmp(key, "subsFont")) return text_sub_weight(w, atoi(v), 0); if (!strcmp(key, "subsFontAr")) return text_sub_weight(w, 0, atoi(v)); return w; } /* a font's own name drawn in it */
 void choices_weights(const int *wt, int n); int choices_up(void);
-static void ch_act(int i, int b) { (void)b; S.pickKey = i; S.pickOpts = chOpts[i]; S.pickN = chN[i]; const char *lines[20]; static char lbuf[20][96]; int wts[20]; const char *cur = store_get(chKeys[i], chOpts[i][0].v); int c = 0, ar = !strcmp(chKeys[i], "subsFontAr");
-  for (int k = 0; k < chN[i] && k < 20; k++) { lines[k] = T(chOpts[i][k].lb); wts[k] = font_wt(chKeys[i], chOpts[i][k].v, 600); if (wts[k] == 600) wts[k] = 0; if (ar) { snprintf(lbuf[k], sizeof lbuf[k], "%s  " AR_SAMPLE, lines[k]); lines[k] = lbuf[k]; } if (!strcmp(chOpts[i][k].v, cur)) c = k; } /* (a font: each name in itself, an Arabic one with a word in it) */
-  choices_open("", lines, chN[i] < 20 ? chN[i] : 20, c, ch_pick); choices_weights(wts, chN[i] < 20 ? chN[i] : 20); if (ar) arPickAt = app_now(); }
+static void ch_act(int i, int b) { (void)b; S.pickKey = i; S.pickOpts = chOpts[i]; S.pickN = chN[i]; const char *lines[72]; static char lbuf[72][96]; int wts[72]; const char *cur = store_get(chKeys[i], chOpts[i][0].v); int c = 0, ar = !strcmp(chKeys[i], "subsFontAr");
+  for (int k = 0; k < chN[i] && k < 72; k++) { lines[k] = T(chOpts[i][k].lb); wts[k] = font_wt(chKeys[i], chOpts[i][k].v, 600); if (wts[k] == 600) wts[k] = 0; if (ar) { snprintf(lbuf[k], sizeof lbuf[k], "%s  " AR_SAMPLE, lines[k]); lines[k] = lbuf[k]; } if (!strcmp(chOpts[i][k].v, cur)) c = k; } /* (a font: each name in itself, an Arabic one with a word in it) */
+  choices_open("", lines, chN[i] < 72 ? chN[i] : 72, c, ch_pick); choices_weights(wts, chN[i] < 72 ? chN[i] : 72); if (ar) arPickAt = app_now(); }
 /* a value at a row's right: its room, so the name beside it never runs into it (the name shrinks, then takes two lines;
    a value longer than 40% of the row is shortened instead) */
 static int vpx = 24; /* the value's size: smaller to fit before it is ever shortened */
 static float value_room(const char *v, int wt) { vpx = F_SMALL + 1; float vw = text_width(v, vpx, wt, 0), cap = gw * 0.5f; if (vw > cap) { int f = (int)(vpx * cap / vw); if (f < (int)(vpx * 0.6f)) f = (int)(vpx * 0.6f); vpx = f; vw = text_width(v, vpx, wt, 0); if (vw > cap) vw = cap; } rres = 26 + 32 + 8 + 20 + vw; return vw; }
+static int valDot; /* a green dot before the value (an update waiting) */
 static void nav_val_row(float y, const char *icon, uint32_t tint, const char *label, const char *val, int page) {
-  float vw = val && *val ? value_room(val, 600) : 0; if (!vw) rres = 80;
+  float vw = val && *val ? value_room(val, 600) : 0; if (!vw) rres = 80; else if (valDot) rres += 26;
   row_base(y, icon, tint, label, NULL, RH);
   if (vw > 0) text_draw(val, gx + gw - 26 - 32 - 10, y + RH / 2 - text_line_height(vpx) / 2.0f, vpx, 600, TXT3, 0, vw + 1, ALIGN_END);
+  if (vw > 0 && valDot) gfx_circle(gx + gw - 26 - 32 - 10 - vw - 16, y + RH / 2, 7, RGB(0x34, 0xc7, 0x59));
   icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100));
   hit_act(gx, y, gw, RH, page_act, page, 0);
 }
@@ -260,7 +262,7 @@ static void tmdb_paste_act(int a, int b) { (void)a; (void)b; char *clip = SDL_Ge
   SDL_free(clip); }
 static void lang_pick(int i) { if (i < 0 || i >= i18n_lang_count() + 1) return; store_set("uiLang", i == 0 ? "auto" : i18n_lang_code(i - 1)); store_flush(); toast(T("The app restarts in the new language"), 2000, NULL); i18n_init(plat_asset_dir(), store_get("uiLang", "auto")); text_set_rtl(i18n_rtl()); }
 static void lang_row(int i, int b) { (void)b; const char *cur = store_get("uiLang", "auto"); const char *code = i ? i18n_lang_code(i - 1) : "auto"; if (strcmp(cur, code)) lang_pick(i); }
-__attribute__((unused)) static void lang_act(int a, int b) { (void)a; (void)b; const char *lines[40]; static char buf[40][64]; int n = i18n_lang_count(); if (n > 80) n = 80; snprintf(buf[0], 64, "%s", T("Auto")); lines[0] = buf[0]; const char *cur = store_get("uiLang", "auto"); int c = 0;
+__attribute__((unused)) static void lang_act(int a, int b) { (void)a; (void)b; const char *lines[72]; static char buf[72][64]; int n = i18n_lang_count(); if (n > 71) n = 71; snprintf(buf[0], 64, "%s", T("Auto")); lines[0] = buf[0]; const char *cur = store_get("uiLang", "auto"); int c = 0;
   for (int i = 0; i < n; i++) { snprintf(buf[i + 1], 64, "%s", i18n_lang_name(i18n_lang_code(i))); lines[i + 1] = buf[i + 1]; if (!strcmp(cur, i18n_lang_code(i))) c = i + 1; } choices_open(T("Language"), lines, n + 1, c, lang_pick); }
 
 void pplat_haptic(void);
@@ -381,8 +383,8 @@ static uint32_t hexcol(const char *h) { unsigned v = 0xffffff; if (h && h[0] == 
 static float subPrevY; static int subPrevOn; static void sub_preview_draw(float y);
 static float sub_preview(float y) { float w = SB_W - 2 * PAD; subPrevY = y; subPrevOn = 1; return y + w * 9 / 16 + 34; } /* (its place kept; drawn over the rows once they are, pinned under the bar as they scroll: it stays in view) */
 static void sub_preview_draw(float y) {
-  static const int SZ[] = { 72, 80, 100, 120, 140, 160, 180 }; float w = SB_W - 2 * PAD, h = w * 9 / 16, x = PAD; static Tween ts, tb; static int seen; static uint32_t shown;
-  int si = atoi(store_get("subtitleSize", "2")); if (si < 0 || si > 6) si = 2; float sz = 30 * SZ[si] / 100.0f; const char *bgv = store_get("subsBgStyle", "0"); float bga = !strcmp(bgv, "1") ? 1 : !strcmp(bgv, ".6") ? 0.6f : 0;
+  static const int SZ[] = { 72, 80, 100, 120, 140, 160, 180, 200, 225, 250, 300 }; float w = SB_W - 2 * PAD, h = w * 9 / 16, x = PAD; static Tween ts, tb; static int seen; static uint32_t shown;
+  int si = atoi(store_get("subtitleSize", "2")); if (si < 0 || si >= (int)N(SZ)) si = 2; float sz = 30 * SZ[si] / 100.0f; const char *bgv = store_get("subsBgStyle", "0"); float bga = !strcmp(bgv, "1") ? 1 : !strcmp(bgv, ".6") ? 0.6f : 0;
   uint32_t col = hexcol(store_get("subsColor", "#ffffff")), out = hexcol(store_get("subsOutlineColor", "#000000"));
   { float bk = atoi(store_get("subsBright", "100")) / 100.0f; if (bk > 0 && bk < 1) { col = col_mix(0xff000000u, col, bk); out = col_mix(0xff000000u, out, bk); } } /* (as the player dims them) */
   if (!seen) { seen = 1; tween_set(&ts, sz); tween_set(&tb, bga); shown = col; } tween_to(&ts, sz, 0.32f, EASE_OUT_BACK); tween_to(&tb, bga, 0.3f, EASE_CSS_EASE); tween_tick(&ts, phDt); tween_tick(&tb, phDt); shown = col_mix(shown, col, clampf(phDt * 10, 0, 1));
@@ -393,12 +395,12 @@ static void sub_preview_draw(float y) {
   { int pp = atoi(store_get("subsPosPct", "8")); if (pp < 2 || pp > 30) pp = 8; static Tween pg; static int pgSet; float want = h * pp / 100.0f + 8; /* the Position: the same share of the picture's height as in the player, gliding there */
     if (!pgSet) { tween_set(&pg, want); pgSet = 1; } else if (pg.to != want) tween_to(&pg, want, 0.25f, EASE_OUT); tween_tick(&pg, phDt); ty = y + h - pg.v - lh; if (ty < y + 8) ty = y + 8; }
   int fw = text_sub_weight(700, subfont_lat(), subfont_ar()); float maxW = w - 60; int nl = text_wrap_count(line, maxW, 2, (int)px, fw, 0); if (nl < 1) nl = 1; if (nl > 1) { ty -= (nl - 1) * lh; if (ty < y + 8) ty = y + 8; tw = maxW; } /* (in the subtitle font chosen; a big size: two lines inside the picture, as the player wraps them) */
-  if (tb.v > 0.01f) gfx_rrect(SB_W / 2 - tw / 2 - 14, ty - 6, tw + 28, nl * lh + 12, 10, BLACK_A((int)(190 * tb.v)));
   int ow = atoi(store_get("subsOutlineW", "2")); if (ow < 1) ow = 1; if (ow > 4) ow = 4;
   const char *shs = store_get("subsShadow", "off"); int sh = !strcmp(shs, "strong") ? 2 : !strcmp(shs, "soft") ? 1 : 0;
   const char *als = store_get("subsAlign", "auto");
   int al = !strcmp(als, "left") ? ALIGN_LEFT : !strcmp(als, "right") ? ALIGN_RIGHT : (!strcmp(als, "auto") && ar) ? ALIGN_RIGHT : ALIGN_CENTER;
   float tx = al == ALIGN_LEFT ? x + 30 : al == ALIGN_RIGHT ? x + w - 30 : SB_W / 2;
+  if (tb.v > 0.01f) { float bx = al == ALIGN_LEFT ? tx - 14 : al == ALIGN_RIGHT ? tx - tw - 14 : SB_W / 2 - tw / 2 - 14; gfx_rrect(bx, ty - 6, tw + 28, nl * lh + 12, 10, BLACK_A((int)(190 * tb.v))); } /* (the box with the line, wherever it is aligned) */
   if (sh) text_draw_wrapped(line, tx + (sh == 2 ? 4 : 3), ty + (sh == 2 ? 5 : 3), maxW, 2, (int)px, fw, BLACK_A(sh == 2 ? 210 : 130), 0, al, lh);
   for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) if (dx || dy) text_draw_wrapped(line, tx + dx * ow, ty + dy * ow, maxW, 2, (int)px, fw, col_alpha(out, 0.85f), 0, al, lh);
   text_draw_wrapped(line, tx, ty, maxW, 2, (int)px, fw, shown, 0, al, lh);
@@ -411,8 +413,8 @@ static float night_preview(float y) {
   int dim = atoi(store_get("oledDim", "0")); if (dim > 60) dim = 60;
   if (dim > 0) gfx_rrect(x, y, w, h, 28, BLACK_A((dim * 255) / 100));
   const char *wn = store_get("warmNight", "off");
-  if (!strcmp(wn, "warm")) gfx_rrect(x, y, w, h, 28, RGBA(255, 148, 42, 34));
-  else if (!strcmp(wn, "candle")) gfx_rrect(x, y, w, h, 28, RGBA(255, 128, 28, 62));
+  if (!strcmp(wn, "warm")) gfx_rrect(x, y, w, h, 28, RGBA(255, 148, 42, 26));
+  else if (!strcmp(wn, "candle")) gfx_rrect(x, y, w, h, 28, RGBA(255, 128, 28, 48)); /* (the same tint as the player's) */
   gfx_ring(x, y, w, h, 28, 1.5f, !strcmp(wn, "off") ? WHITE_A(30) : RGBA(255, 174, 72, 130));
   char pill[120];
   snprintf(pill, sizeof pill, "%s: %s", T("Warm night filter"), !strcmp(wn, "candle") ? T("Candle") : !strcmp(wn, "warm") ? T("Warm") : T("Off"));
@@ -610,7 +612,7 @@ static float main_list(float y) {
       { static char sySub[160]; setsync_status(sySub, sizeof sySub); rowSubOk = setsync_configured(); nav_row(y, "st_sync", TINT_TEAL, T("Cloud sync"), sySub, P_SYNC); if (setsync_configured()) gfx_circle(gx + gw - 26 - 32 - 22, y + RH / 2, 7, RGB(0x34, 0xd3, 0x99)); y += RH; }
       { char n[16]; snprintf(n, sizeof n, "%d", sb_addon_on_count()); nav_val_row(y, "st_addon", TINT_PINK, T("Addons"), T1("{n} on", "n", n), P_ADDONS); y += RH; }
       { int ts = scrobble_state(); nav_val_row(y, "trakt", RGB(0x64, 0x38, 0xd0), "Trakt", ts == TRAKT_LINKED ? (scrobble_user()[0] ? scrobble_user() : T("Connected")) : NULL, P_TRAKT); y += RH; }
-      { const char *av = update_avail(); nav_val_row(y, "st_about", av ? TINT_GREEN : TINT_GREY, T("About"), av ? av : update_current(), P_ABOUT); if (av) gfx_circle(gx + gw - 26 - 32 - 22, y + RH / 2, 8, RGB(0x34, 0xc7, 0x59)); }
+      { const char *av = update_avail(); if (av) { valDot = 1; nav_val_row(y, "st_about", TINT_GREEN, T("About"), av, P_ABOUT); valDot = 0; } else nav_val_row(y, "st_about", TINT_GREY, T("About"), update_current(), P_ABOUT); } /* (an update: a dot before its version, never over it) */
       y = grp_end();
       { y += head(y, T("Support the project")); grp(y, 1 + sup + gh); /* under About, on the first page, with its own heading */
         act_row(y, "discord", RGB(0x58, 0x65, 0xf2), T("Join our Discord"), NULL, url_act, 2); y += RH;
@@ -662,12 +664,13 @@ static void sync_url_paste(int a, int b) {
   if (strncmp(u, "http://", 7) != 0 && strncmp(u, "https://", 8) != 0) { toast(T("Copy a valid URL (Google Drive Apps Script or Cloudflare) first"), 2800, NULL); return; }
   const char *curCode = store_root_get("syncCode", "");
   if (curCode && strlen(curCode) >= 6) { setsync_set_config(u, curCode); } else { store_root_set("syncUrl", u); store_flush(); }
-  pplat_haptic_k(HK_PICK, 0.7f); toast(T("Cloud URL"), 1800, NULL);
+  pplat_haptic_k(HK_PICK, 0.7f); toast(T("Cloud URL saved"), 1800, NULL);
 }
 static void sync_use_github(int a, int b) {
   (void)a; (void)b; const char *curCode = store_root_get("syncCode", "");
-  if (curCode && strlen(curCode) >= 6) setsync_set_config("https://api.github.com/gists", curCode);
-  else { store_root_set("syncUrl", "https://api.github.com/gists"); store_flush(); }
+  int ghTok = curCode && (!strncmp(curCode, "ghp_", 4) || !strncmp(curCode, "github_pat_", 11) || !strncmp(curCode, "gho_", 4) || !strncmp(curCode, "ghu_", 4)); /* (a code made for Drive or Cloudflare is no GitHub token: never sent to GitHub) */
+  if (ghTok) setsync_set_config("https://api.github.com/gists", curCode);
+  else { store_root_remove("syncCode"); store_root_remove("syncGistId"); store_root_set("syncUrl", "https://api.github.com/gists"); store_flush(); }
   pplat_haptic_k(HK_PICK, 0.7f); toast(T("GitHub Gist selected — now paste your gist token"), 2600, NULL);
 }
 static void sync_code_paste(int a, int b) {
@@ -676,7 +679,7 @@ static void sync_code_paste(int a, int b) {
   if (strlen(c) < 6) { toast(T("Copy a sync code or GitHub token (6+ chars) first"), 2800, NULL); return; }
   const char *curUrl = store_root_get("syncUrl", "");
   if (curUrl && curUrl[0]) setsync_set_config(curUrl, c); else { store_root_set("syncCode", c); store_flush(); }
-  pplat_haptic_k(HK_PICK, 0.7f); toast(T("Sync code / token"), 1800, NULL);
+  pplat_haptic_k(HK_PICK, 0.7f); toast(T("Sync code saved"), 1800, NULL);
 }
 static void sync_code_gen(int a, int b) {
   (void)a; (void)b; char c[32]; setsync_gen_code(c, sizeof c);

@@ -3388,6 +3388,7 @@ static int sub_is_arabic(void) { const char *l = ""; /* the subtitles on are Ara
   return !strncasecmp(l, "ar", 2) && (!l[2] || l[2] == '-' || l[2] == '_' || !strcasecmp(l, "ara") || !strncasecmp(l, "arab", 4)); }
 static int subw(void) { return subfont_w(600); } /* (the subtitles' weight in the viewer's fonts) */
 static float subWNow, subWLast; /* the widest subtitle line drawn (this frame, the last): a phone fits them beside its tray */
+static void sub_draw_outlined(const char *s, float x, float y, int px, uint32_t col, uint32_t ol, int al);
 static void draw_mkv_line(const MkvLine *l, float bx, float by, int px, uint32_t col, uint32_t ol, float bo, int align) {
   float lh = px * 1.35f; char buf[1024]; snprintf(buf, sizeof buf, "%s", l->t); char *lp[12]; int n = 0; for (char *c = strtok(buf, "\n"); c && n < 12; c = strtok(NULL, "\n")) lp[n++] = c;
   int an = l->an ? l->an : 2; float y = an >= 7 ? by : an >= 4 ? by - n * lh / 2 : by - n * lh; /* numpad: 7-9 hang from the point, 1-3 stand on it */
@@ -3395,10 +3396,7 @@ static void draw_mkv_line(const MkvLine *l, float bx, float by, int px, uint32_t
   if (bo > 0 && n) { float mw = 0; for (int i = 0; i < n; i++) mw = fmaxf(mw, text_width(lp[i], px, subw(), 0)); float x0 = align == ALIGN_CENTER ? bx - mw / 2 : align == ALIGN_RIGHT ? bx - mw : bx;
     gfx_rrect(x0 - 16, y - 2, mw + 32, n * lh + 4, 8, BLACK_A((int)(bo * 255))); } /* one box around the cue's lines, as an addon's (one per line overlapped by 4 px: a darker band between them) */
   for (int i = 0; i < n; i++) { { float tw = text_width(lp[i], px, subw(), 0); if (tw > subWNow) subWNow = tw; } /* (a phone fits them beside its tray) */
-    text_flags_on(0); /* (the outline: words only, a flag once over the fill: #114) */
-    for (int d = 0; d < 8; d++) { static const float ox[8] = { -2, 2, 0, 0, -1, 1, -1, 1 }, oy[8] = { 0, 0, -2, 2, -1, 1, 1, -1 }; text_draw(lp[i], bx + ox[d], y + oy[d] + (lh - text_line_height(px)) / 2, px, subw(), ol, 0, 0, align); }
-    text_flags_on(1);
-    text_draw(lp[i], bx, y + (lh - text_line_height(px)) / 2, px, subw(), col, 0, 0, align); y += lh; }
+    sub_draw_outlined(lp[i], bx, y + (lh - text_line_height(px)) / 2, px, col, ol, align); y += lh; } /* (the outline width and shadow chosen, as an addon's lines) */
 }
 static int subDrew; /* draw_subs put a line on screen this frame */
 /* a cue's lines, centred, their top at y: one box round them (the Background), each line's outline, then the line (the
@@ -3476,7 +3474,7 @@ static void draw_subs_lines(void) {
       if (hiClean) { if (!strip_hi_text(fl.t, cln, sizeof cln)) continue; fl.t = cln; l = &fl; }
       if (flat) { fl.an = 0; fl.x = fl.y = -1; fl.color = 0; l = &fl; }
       subDrew = 1;
-      int an = l->an ? l->an : 2, al = an % 3 == 1 ? ALIGN_LEFT : an % 3 == 0 ? ALIGN_RIGHT : ALIGN_CENTER;
+      const char *sav = store_get("subsAlign", "auto"); int an = l->an ? l->an : 2, al = (!l->an || strcmp(sav, "auto")) ? sub_align() : (an % 3 == 1 ? ALIGN_LEFT : an % 3 == 0 ? ALIGN_RIGHT : ALIGN_CENTER); /* (#127: a file's own alignment kept in Auto; Auto RTL-aware when unaligned, or the viewer's choice) */
       if (l->x >= 0 && l->y >= 0) draw_mkv_line(l, l->x / 100 * SB_W, l->y / 100 * SB_H, px, col, ol, bo, al); /* placed by the file */
       else if (an >= 7) draw_mkv_line(l, al == ALIGN_LEFT ? 80 : al == ALIGN_RIGHT ? SB_W - 80 : SB_W / 2, 70, px, col, ol, bo, al);
       else if (an >= 4) draw_mkv_line(l, al == ALIGN_LEFT ? 80 : al == ALIGN_RIGHT ? SB_W - 80 : SB_W / 2, SB_H / 2, px, col, ol, bo, al);
@@ -3537,11 +3535,9 @@ static void draw_subs_(void) {
   if (a <= 0.01f || subDrew) return;
   const SubStyle *st = sub_style(); int px = st->px; float lh = px * 1.35f, y = SB_H - P.subB.v - lh; const char *t = P.styK == 6 || sub_is_arabic() ? "\xd8\xb3\xd8\xaa\xd8\xb8\xd9\x87\xd8\xb1\x20\xd8\xa7\xd9\x84\xd8\xaa\xd8\xb1\xd8\xac\xd9\x85\xd8\xa9\x20\xd9\x87\xd9\x86\xd8\xa7" : T("Subtitles appear here"); /* (Arabic subtitles, or their font being set: the sample in Arabic) */ float tw = text_width(t, px, subw(), 0);
   gfx_opacity_push(a * 0.9f); if (sdx != 0) gfx_offset_push(sdx, 0);
-  if (st->bo > 0) gfx_rrect(SB_W / 2 - tw / 2 - 16, y - 2, tw + 32, lh + 4, 8, BLACK_A((int)(st->bo * 255)));
-  text_flags_on(0); /* (the outline: words only, a flag once over the fill: #114) */
-  for (int d = 0; d < 8; d++) { static const float ox[8] = { -2, 2, 0, 0, -1, 1, -1, 1 }, oy[8] = { 0, 0, -2, 2, -1, 1, 1, -1 }; text_draw(t, SB_W / 2 + ox[d], y + oy[d] + (lh - text_line_height(px)) / 2, px, subw(), st->ol, 0, 0, ALIGN_CENTER); }
-  text_flags_on(1);
-  text_draw(t, SB_W / 2, y + (lh - text_line_height(px)) / 2, px, subw(), st->col, 0, 0, ALIGN_CENTER);
+  int al = sub_align(); float bx = al == ALIGN_LEFT ? 100.0f : al == ALIGN_RIGHT ? SB_W - 100.0f : SB_W / 2.0f, x0 = al == ALIGN_CENTER ? bx - tw / 2 : al == ALIGN_RIGHT ? bx - tw : bx; /* (the sample where the lines will be: aligned, outlined and shadowed as chosen) */
+  if (st->bo > 0) gfx_rrect(x0 - 16, y - 2, tw + 32, lh + 4, 8, BLACK_A((int)(st->bo * 255)));
+  sub_draw_outlined(t, bx, y + (lh - text_line_height(px)) / 2, px, st->col, st->ol, al);
   if (sdx != 0) gfx_offset_pop(); gfx_opacity_pop();
 }
 /* seek previews on the TV (core/seekprev): a scrub with the remote shows the picture at its time over the seek pill,
