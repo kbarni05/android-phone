@@ -183,6 +183,7 @@ static MkvSession *mkv;            /* the subtitle reader of the stream playing 
 static unsigned p2pTok;
 static void close_player(int goNext, int goSim);
 static int closeColl; static Item closeCollIt; /* closing for the next film of a collection: its page */
+static int closeJump; static Item closeJumpIt; /* X-Ray 2.5: closing to open an actor's movie/series detail page */
 static void show_osd(int keepFocus);
 static void paint_prompt(void);
 static void hide_osd(void);
@@ -2557,6 +2558,17 @@ void player_prepare(const char *type, const char *id, const char *vid, const cha
 void player_status(const char *text) { if (P.open && !P.closing) set_status(text); }
 void player_fail(const char *text) { if (P.open && !P.closing) fail(text); }
 void player_close(void) { close_player(0, 0); }
+void player_open_title(const char *type, const char *id, const char *name, const char *year, const char *poster) {
+  if (!id || !*id) return;
+  memset(&closeJumpIt, 0, sizeof closeJumpIt);
+  snprintf(closeJumpIt.type, sizeof closeJumpIt.type, "%s", type && *type ? type : "movie");
+  snprintf(closeJumpIt.id, sizeof closeJumpIt.id, "%s", id);
+  (void)year;
+  snprintf(closeJumpIt.name, sizeof closeJumpIt.name, "%s", name ? name : "");
+  snprintf(closeJumpIt.poster, sizeof closeJumpIt.poster, "%s", poster ? poster : "");
+  closeJump = 1;
+  close_player(0, 0);
+}
 int  player_waiting(void) { return P.open && !P.closing && !P.started && !P.failed; }
 /* after a failure: the best of the other streams, behind the same art (the failed one is left out) */
 static void try_next(void) {
@@ -2770,6 +2782,7 @@ static void close_step(void) {
     if (closeNext && closeVid[0]) { DetailParams p; memset(&p, 0, sizeof p); p.it = lib_item(); snprintf(p.it.videoId, sizeof p.it.videoId, "%s", closeVid); p.openStreams = 1; closeVid[0] = 0; app_go(SCR_DETAIL, &p, 0); }
     else if (closeSim) { DetailParams p; memset(&p, 0, sizeof p); p.it = lib_item(); app_go(SCR_SIM, &p, 0); }
     else if (closeColl) { closeColl = 0; DetailParams p; memset(&p, 0, sizeof p); p.it = closeCollIt; p.openStreams = 1; app_go(SCR_DETAIL, &p, 0); }
+    else if (closeJump) { closeJump = 0; DetailParams p; memset(&p, 0, sizeof p); p.it = closeJumpIt; p.openStreams = 0; app_go(SCR_DETAIL, &p, 0); }
     else accent_scope(SCR == SCR_DETAIL ? P.id : NULL, P.poster, P.logo); }
   if (P.exitFade && P.in.v <= 0.001f && !P.in.on) { finish_close(); }
 }

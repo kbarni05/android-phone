@@ -121,10 +121,25 @@ static float pill(float x, float y, const char *icon, const char *label, int lit
 
 /* ---- the actions ---- */
 static void a_keep(int a, int b) { (void)a; (void)b; keep(); }
-static int xrTab, xrPersonOn, xrPersonTid; static char xrPName[96], xrPRole[96], xrPImg[300];
+static int xrTab, xrPersonOn, xrPersonTid, xrConfirmWork = -1; static char xrPName[96], xrPRole[96], xrPImg[300];
 static char xrCNames[12][96], xrCRoles[12][96], xrCImgs[12][300]; static int xrCKinds[12], xrCTids[12], xrCN;
 static double xrSTimes[32]; static char xrSNames[32][96]; static int xrSKinds[32], xrSN, xrSCur;
-static void a_back(int a, int b) { (void)a; (void)b; if (infoRow >= 0) { infoRow = -1; tween_to(&infoA, 0, 0.2f, EASE_CSS_EASE); return; } if (panel == 10 && xrPersonOn) { xrPersonOn = 0; panV.pos = 0; pplat_haptic_k(HK_TICK, 0.5f); keep(); return; } if (panel) { void ph_live_panel_state(int on); ph_live_panel_state(0); player_tray_close(); panel = 0; xrPersonOn = 0; tween_to(&panA, 0, 0.3f, EASE_WEB); ui_show(1); return; } player_back(); } /* the panel shrinks back into its pill; the controls come back */
+static unsigned xrJumpTok;
+typedef struct { unsigned tok; char type[16], name[128], year[8], poster[240]; int tmdbId; } XrJumpReq;
+extern void player_open_title(const char *type, const char *id, const char *name, const char *year, const char *poster);
+static void on_xr_jump_imdb(const char *imdbId, void *ud) {
+  XrJumpReq *r = ud; if (!r) return;
+  if (r->tok == xrJumpTok && player_open()) {
+    char idBuf[48];
+    if (imdbId && imdbId[0]) snprintf(idBuf, sizeof idBuf, "%s", imdbId);
+    else if (r->tmdbId > 0) snprintf(idBuf, sizeof idBuf, "tmdb:%d", r->tmdbId);
+    else { toast(T("Title details unavailable"), 2200, NULL); free(r); return; }
+    panel = 0; xrPersonOn = 0; xrConfirmWork = -1; tween_set(&panA, 0);
+    player_open_title(r->type, idBuf, r->name, r->year, r->poster);
+  }
+  free(r);
+}
+static void a_back(int a, int b) { (void)a; (void)b; if (infoRow >= 0) { infoRow = -1; tween_to(&infoA, 0, 0.2f, EASE_CSS_EASE); return; } if (panel == 10 && xrPersonOn && xrConfirmWork >= 0) { xrConfirmWork = -1; pplat_haptic_k(HK_TICK, 0.4f); keep(); return; } if (panel == 10 && xrPersonOn) { xrPersonOn = 0; xrConfirmWork = -1; panV.pos = 0; pplat_haptic_k(HK_TICK, 0.5f); keep(); return; } if (panel) { void ph_live_panel_state(int on); ph_live_panel_state(0); player_tray_close(); panel = 0; xrPersonOn = 0; xrConfirmWork = -1; tween_to(&panA, 0, 0.3f, EASE_WEB); ui_show(1); return; } player_back(); } /* the panel shrinks back into its pill; the controls come back */
 /* the cast button: what plays goes to the TV, from here (connected: at once, the phone's player shut; else the TVs, then
    there once one is connected); a finished download: served from the phone (phone/lanfile.c); one still coming, played
    through the phone's own server: its own link (the TV can't reach that address) */
@@ -198,8 +213,27 @@ static void a_panel(int kind, int b) { (void)b; if (panel == kind) { a_back(0, 0
 static const float SPEEDS[6] = { 0.5f, 0.75f, 1, 1.25f, 1.5f, 2 };
 static void a_speed(int i, int b) { (void)b; speed = SPEEDS[i]; pplat_rate(speed); }
 static void a_audmode(int m, int b) { (void)b; store_set("audioMode", m == 2 ? "night" : m == 1 ? "dialogue" : "off"); pplat_audio_mode(m); pplat_haptic_k(HK_PICK, 0.7f); keep(); }
-static void a_xrtab(int i, int b) { (void)b; xrTab = i; xrPersonOn = 0; panV.pos = 0; pplat_haptic_k(HK_TICK, 0.5f); keep(); }
-static void a_xractor(int i, int b) { (void)b; if (i < 0 || i >= xrCN) return; xrPersonOn = 1; xrPersonTid = xrCTids[i]; snprintf(xrPName, sizeof xrPName, "%s", xrCNames[i]); snprintf(xrPRole, sizeof xrPRole, "%s", xrCRoles[i]); snprintf(xrPImg, sizeof xrPImg, "%s", xrCImgs[i]); panV.pos = 0; pplat_haptic_k(HK_PICK, 0.7f); keep(); }
+static void a_xrtab(int i, int b) { (void)b; xrTab = i; xrPersonOn = 0; xrConfirmWork = -1; panV.pos = 0; pplat_haptic_k(HK_TICK, 0.5f); keep(); }
+static void a_xractor(int i, int b) { (void)b; if (i < 0 || i >= xrCN) return; xrPersonOn = 1; xrConfirmWork = -1; xrPersonTid = xrCTids[i]; snprintf(xrPName, sizeof xrPName, "%s", xrCNames[i]); snprintf(xrPRole, sizeof xrPRole, "%s", xrCRoles[i]); snprintf(xrPImg, sizeof xrPImg, "%s", xrCImgs[i]); panV.pos = 0; pplat_haptic_k(HK_PICK, 0.7f); keep(); }
+static void a_xrwork(int i, int b) { (void)b; xrConfirmWork = (xrConfirmWork == i) ? -1 : i; pplat_haptic_k(HK_TICK, 0.5f); keep(); }
+static void a_xrwork_go(int i, int b) {
+  (void)b; const CreditPerson *cp = NULL;
+  if (credits_person_info(xrPersonTid, &cp) != 1 || !cp || i < 0 || i >= cp->nworks) return;
+  const PersonWork *wk = &cp->works[i];
+  if (wk->tmdbId <= 0) { toast(T("Title details unavailable"), 2000, NULL); return; }
+  XrJumpReq *r = calloc(1, sizeof *r); if (!r) return;
+  r->tok = ++xrJumpTok;
+  snprintf(r->type, sizeof r->type, "%s", wk->isSeries ? "series" : "movie");
+  snprintf(r->name, sizeof r->name, "%s", wk->title);
+  snprintf(r->year, sizeof r->year, "%s", wk->year);
+  snprintf(r->poster, sizeof r->poster, "%s", wk->poster);
+  r->tmdbId = wk->tmdbId;
+  xrConfirmWork = -1;
+  pplat_haptic_k(HK_PICK, 0.8f);
+  toast(T1("Opening {title}\xe2\x80\xa6", "title", wk->title), 1800, NULL);
+  credits_title_imdb(wk->tmdbId, wk->isSeries, on_xr_jump_imdb, r);
+}
+static void a_xrwork_cancel(int a, int b) { (void)a; (void)b; xrConfirmWork = -1; pplat_haptic_k(HK_TICK, 0.4f); keep(); }
 static void a_xrscene(int i, int b) { (void)b; if (i < 0 || i >= xrSN) return; double to = xrSTimes[i]; player_seek_to(to); seekAt = app_now(); pplat_haptic_k(HK_PICK, 0.8f); char ft[24], msg[140]; fmt(to, ft, sizeof ft); snprintf(msg, sizeof msg, "%s  \xc2\xb7  %s", xrSNames[i], ft); toast(msg, 1800, NULL); a_back(0, 0); }
 static void a_tab(int i, int b) { (void)b; if (i < 0) subStyle = 1; else { subStyle = 0; player_tray_set_tab(i); } panV.pos = 0; panV2.pos = 0; }
 static void a_item(int c, int i) { player_tray_pick(c, i); keep(); if (player_tray_kind() == 3 || player_tray_kind() == 4) return; if (player_tray_kind() != 5 && panel == 1) {} }
@@ -506,9 +540,10 @@ static float xray_actor_draw(float x, float y, float w, float lt) {
     else text_draw(T("No biography available"), x + 26, by, bPx, 500, WHITE_A(145), 0, w - 52, ALIGN_START);
   }
   y += cardH + 22;
-  /* Known for filmography list */
+  /* Known for filmography list (X-Ray 2.5: tap any title to confirm & jump to its detail page) */
   if (y + 54 > lt - 20 && y < SB_H) {
-    text_draw(T("Known for"), x + 10, y + 6, ph_font_px(24), 800, ACC2, 1.2f, w - 40, ALIGN_START);
+    text_draw(T("Known for"), x + 10, y + 6, ph_font_px(24), 800, ACC2, 1.2f, w * 0.45f, ALIGN_START);
+    text_draw(T("Tap a title to open its page"), x + w - 10, y + 8, ph_font_px(19), 600, WHITE_A(135), 0, w * 0.52f, ALIGN_END);
     gfx_rect(x + 8, y + 44, w - 16, 1, WHITE_A(22));
   }
   y += 58;
@@ -517,10 +552,14 @@ static float xray_actor_draw(float x, float y, float w, float lt) {
   if (nw == 0) { text_draw(T("No filmography available"), x + 14, y + 12, ph_font_px(24), 500, WHITE_A(150), 0, w - 28, ALIGN_START); return y + 64; }
   int tPx = ph_font_px(26), sPx = ph_font_px(22);
   for (int i = 0; i < nw; i++) {
-    const PersonWork *wk = &cp->works[i]; float rh = 128;
+    const PersonWork *wk = &cp->works[i];
+    int exp = (i == xrConfirmWork);
+    float rh = exp ? 204 : 128;
     if (y + rh > lt - 20 && y < SB_H) {
-      gfx_rrect(x, y, w, rh, 20, WHITE_A(10)); gfx_ring(x, y, w, rh, 20, 1, WHITE_A(22));
-      float pw2 = 72, ph2 = 104, px2 = x + 14, py2 = y + (rh - ph2) / 2;
+      float pk = ppress(x, y, w, 128);
+      gfx_rrect(x, y, w, rh, 20, exp ? col_alpha(ACC, 0.22f) : WHITE_A(pk > 0 ? (int)(16 + 18 * pk) : 10));
+      gfx_ring(x, y, w, rh, 20, exp ? 1.5f : 1, exp ? col_alpha(ACC2, 0.78f) : WHITE_A(22));
+      float pw2 = 72, ph2 = 104, px2 = x + 14, py2 = y + 12;
       GLuint pt = wk->poster[0] ? img_get_shaped(wk->poster, (int)pw2, (int)ph2, 10, 1) : 0;
       if (pt) ph_picture(pt, px2, py2, pw2, ph2, 10, WHITE_A(255));
       else gfx_rrect(px2, py2, pw2, ph2, 10, WHITE_A(14));
@@ -530,10 +569,22 @@ static float xray_actor_draw(float x, float y, float w, float lt) {
       if (meta[0]) text_draw(meta, tx, y + 26 + text_line_height(tPx) + 4, sPx, 500, WHITE_A(168), 0, tw, ALIGN_START);
       if (wk->rating >= 1.0f) {
         char rt[12]; snprintf(rt, sizeof rt, "%.1f", wk->rating);
-        float bw2 = 70, bh2 = 36, bx2 = x + w - 18 - bw2, by2 = y + rh / 2 - bh2 / 2;
+        float bw2 = 70, bh2 = 36, bx2 = x + w - 18 - bw2, by2 = y + 64 - bh2 / 2;
         gfx_rrect(bx2, by2, bw2, bh2, bh2 / 2, RGBA(245, 197, 24, 34)); gfx_ring(bx2, by2, bw2, bh2, bh2 / 2, 1, RGBA(245, 197, 24, 125));
         icon_draw("star", bx2 + 10, by2 + bh2 / 2 - 8, 16, RGB(0xf5, 0xc5, 0x18));
         text_draw(rt, bx2 + 30, by2 + bh2 / 2 - text_line_height(20) / 2.0f, 20, 800, RGB(0xf8, 0xd5, 0x52), 0, 0, ALIGN_LEFT);
+      }
+      phit(x, y, w, 128, a_xrwork, i, 0);
+      if (exp) {
+        float by3 = y + 134, bh3 = 56, pad3 = 16, gap3 = 12, okW = (w - 2 * pad3 - gap3) * 0.62f, cnW = (w - 2 * pad3 - gap3) - okW;
+        gfx_rrect(x + pad3, by3, okW, bh3, bh3 / 2, ACC);
+        gfx_ring(x + pad3, by3, okW, bh3, bh3 / 2, 1.2f, WHITE_A(80));
+        text_draw(T("Open details"), x + pad3 + okW / 2, by3 + bh3 / 2 - text_line_height(ph_font_px(23)) / 2.0f, ph_font_px(23), 800, ACC_FG, 0, okW - 16, ALIGN_CENTER);
+        phit(x + pad3, by3, okW, bh3, a_xrwork_go, i, 0);
+        gfx_rrect(x + pad3 + okW + gap3, by3, cnW, bh3, bh3 / 2, WHITE_A(16));
+        gfx_ring(x + pad3 + okW + gap3, by3, cnW, bh3, bh3 / 2, 1.2f, WHITE_A(36));
+        text_draw(T("Cancel"), x + pad3 + okW + gap3 + cnW / 2, by3 + bh3 / 2 - text_line_height(ph_font_px(22)) / 2.0f, ph_font_px(22), 700, WHITE_A(230), 0, cnW - 12, ALIGN_CENTER);
+        phit(x + pad3 + okW + gap3, by3, cnW, bh3, a_xrwork_cancel, 0, 0);
       }
     }
     y += rh + 10;

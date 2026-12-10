@@ -29,6 +29,8 @@ void board_invalidate(void); /* (the phone's Home: rows built again on its next 
 #include "platform/plat.h"
 #include "screens/welcome.h"
 #include "core/best.h"
+#include "core/setsync.h"
+#include <strings.h>
 #include "core/profiles.h"
 #include "core/homeslots.h"
 #include "core/live.h"
@@ -57,7 +59,7 @@ static const Opt VOL[] __attribute__((unused)) = { { "10", "10%" }, { "20", "20%
 static const Opt ACCENTS[] = { { "logo", "From the logo" }, { "adaptive", "From the artwork" }, { "purple", "Purple" }, { "violet", "Violet" }, { "fuchsia", "Fuchsia" }, { "pink", "Pink" }, { "rose", "Rose" }, { "red", "Red" }, { "orange", "Orange" }, { "amber", "Amber" }, { "gold", "Gold" }, { "lime", "Lime" }, { "green", "Green" }, { "emerald", "Emerald" }, { "teal", "Teal" }, { "cyan", "Cyan" }, { "sky", "Sky" }, { "blue", "Blue" }, { "indigo", "Indigo" }, { "lavender", "Lavender" }, { "plum", "Plum" }, { "magenta", "Magenta" }, { "coral", "Coral" }, { "peach", "Peach" }, { "sand", "Sand" }, { "olive", "Olive" }, { "mint", "Mint" }, { "ocean", "Ocean" }, { "slate", "Slate" }, { "graphite", "Graphite" } };
 #define N(a) ((int)(sizeof(a) / sizeof(a)[0]))
 
-enum { P_MAIN = 0, P_PLAY, P_SUBS, P_AUDIO, P_LOOK, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_N };
+enum { P_MAIN = 0, P_PLAY, P_SUBS, P_AUDIO, P_LOOK, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_SYNC, P_N };
 typedef struct { int page; Scroll v[P_N]; int pickKey; const Opt *pickOpts; int pickN; char code[8]; double codeAt; int syncing; } St;
 static St S;
 static float rowY;
@@ -548,9 +550,10 @@ static float main_list(float y) {
       y += head(y, T("Screens")); grp(y, 2);
       nav_row(y, "st_look", TINT_PURPLE, T("Appearance"), T("Accent colour"), P_LOOK); y += RH;
       { const char *cur = store_get("uiLang", "auto"); nav_row(y, "st_lang", TINT_TEAL, T("Language"), !strcmp(cur, "auto") ? T("Auto") : i18n_lang_name(cur), P_LANG); } y = grp_end();
-      int sup = welcome_support_url()[0] != 0, gh = welcome_github_url()[0] != 0; y += head(y, T("Account and system")); grp(y, 3);
+      int sup = welcome_support_url()[0] != 0, gh = welcome_github_url()[0] != 0; y += head(y, T("Account and system")); grp(y, 4);
       { char n[16]; snprintf(n, sizeof n, "%d", sb_addon_on_count()); nav_row(y, "st_addon", TINT_PINK, T("Addons"), T1("{n} on", "n", n), P_ADDONS); y += RH; }
       { int ts = scrobble_state(); nav_row(y, "trakt", RGB(0x64, 0x38, 0xd0), "Trakt", ts == TRAKT_LINKED ? (scrobble_user()[0] ? scrobble_user() : T("Connected")) : NULL, P_TRAKT); y += RH; }
+      { static char sySub[160]; setsync_status(sySub, sizeof sySub); rowSubOk = setsync_configured(); nav_row(y, "st_link", TINT_TEAL, T("Cloud sync"), sySub, P_SYNC); y += RH; }
       { const char *av = update_avail(); nav_row(y, "st_about", av ? TINT_GREEN : TINT_GREY, T("About"), av ? T1("Version {v} is available", "v", av) : T("Version, updates, logs and support"), P_ABOUT); if (av) gfx_circle(gx + gw - 26 - 32 - 22, y + RH / 2, 8, RGB(0x34, 0xc7, 0x59)); } /* (a newer version out: its green dot, beside the row that installs it) */
       y = grp_end();
       { y += head(y, T("Support the project")); grp(y, 1 + sup + gh); /* under About, on the first page, with its own heading */
@@ -589,6 +592,96 @@ static float trakt_page(float y) { int st = scrobble_state();
     if (rows) { sw_row(y, T("Trakt rows on Home"), NULL, "traktRows", 1); y += RH; }
     act_row(y, NULL, 0, T("Disconnect Trakt"), NULL, tk_off, 0); return grp_end(); }
   grp(y, 1); act_row(y, "trakt", RGB(0x64, 0x38, 0xd0), st == TRAKT_RELINK ? T("Connect Trakt again") : T("Connect Trakt"), NULL, tk_link, 0); return grp_end(); }
+/* ---- Cloud Settings Sync (Google Drive / GitHub Secret Gist / Cloudflare Workers) ---- */
+void setsync_on_applied(void) {
+  const char *am = store_get("audioMode", "off");
+  pplat_audio_mode(!strcmp(am, "night") ? 2 : !strcmp(am, "dialogue") ? 1 : 0);
+  const char *cm = store_get("netCacheMs", "auto");
+  pplat_set_cache(!strcmp(cm, "auto") ? 0 : atoi(cm));
+}
+static void sync_url_paste(int a, int b) {
+  (void)a; (void)b; char *clip = SDL_GetClipboardText();
+  char u[320] = ""; if (clip) { const char *s = clip; while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++; snprintf(u, sizeof u, "%s", s); size_t n = strlen(u); while (n > 0 && (u[n - 1] == ' ' || u[n - 1] == '\t' || u[n - 1] == '\r' || u[n - 1] == '\n' || u[n - 1] == '/')) u[--n] = 0; SDL_free(clip); }
+  if (!strcasecmp(u, "github") || !strcasecmp(u, "gist")) snprintf(u, sizeof u, "https://api.github.com/gists");
+  if (strncmp(u, "http://", 7) != 0 && strncmp(u, "https://", 8) != 0) { toast(T("Copy a valid URL (Google Drive Apps Script or Cloudflare) first"), 2800, NULL); return; }
+  const char *curCode = store_root_get("syncCode", "");
+  if (curCode && strlen(curCode) >= 6) { setsync_set_config(u, curCode); } else { store_root_set("syncUrl", u); store_flush(); }
+  pplat_haptic_k(HK_PICK, 0.7f); toast(T("Cloud URL"), 1800, NULL);
+}
+static void sync_use_github(int a, int b) {
+  (void)a; (void)b; const char *curCode = store_root_get("syncCode", "");
+  if (curCode && strlen(curCode) >= 6) setsync_set_config("https://api.github.com/gists", curCode);
+  else { store_root_set("syncUrl", "https://api.github.com/gists"); store_flush(); }
+  pplat_haptic_k(HK_PICK, 0.7f); toast(T("GitHub Gist selected — now paste your gist token"), 2600, NULL);
+}
+static void sync_code_paste(int a, int b) {
+  (void)a; (void)b; char *clip = SDL_GetClipboardText();
+  char c[160] = ""; if (clip) { const char *s = clip; while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++; snprintf(c, sizeof c, "%s", s); size_t n = strlen(c); while (n > 0 && (c[n - 1] == ' ' || c[n - 1] == '\t' || c[n - 1] == '\r' || c[n - 1] == '\n')) c[--n] = 0; SDL_free(clip); }
+  if (strlen(c) < 6) { toast(T("Copy a sync code or GitHub token (6+ chars) first"), 2800, NULL); return; }
+  const char *curUrl = store_root_get("syncUrl", "");
+  if (curUrl && curUrl[0]) setsync_set_config(curUrl, c); else { store_root_set("syncCode", c); store_flush(); }
+  pplat_haptic_k(HK_PICK, 0.7f); toast(T("Sync code / token"), 1800, NULL);
+}
+static void sync_code_gen(int a, int b) {
+  (void)a; (void)b; char c[32]; setsync_gen_code(c, sizeof c);
+  const char *curUrl = store_root_get("syncUrl", "");
+  if (curUrl && curUrl[0]) setsync_set_config(curUrl, c); else { store_root_set("syncCode", c); store_flush(); }
+  SDL_SetClipboardText(c); pplat_haptic_k(HK_POP, 0.8f); toast(T("Sync code copied"), 2200, NULL);
+}
+static void sync_code_copy(int a, int b) {
+  (void)a; (void)b; const char *c = store_root_get("syncCode", "");
+  if (!c || !*c) return;
+  SDL_SetClipboardText(c); pplat_haptic_k(HK_TICK, 0.6f); toast(T("Sync code copied"), 1800, NULL);
+}
+static void sync_now_act(int a, int b) { (void)a; (void)b; pplat_haptic_k(HK_PICK, 0.7f); setsync_now(); }
+static void sync_pull_act(int a, int b) { (void)a; (void)b; pplat_haptic_k(HK_PICK, 0.7f); setsync_pull(); }
+static void sync_push_act(int a, int b) { (void)a; (void)b; pplat_haptic_k(HK_PICK, 0.7f); setsync_push(); }
+static void sync_clear_act(int a, int b) { (void)a; (void)b; setsync_clear_config(); pplat_haptic_k(HK_TICK, 0.6f); toast(T("Cloud sync cleared"), 2000, NULL); }
+static float sync_page(float y) {
+  int cfg = setsync_configured();
+  char stLine[180]; setsync_status(stLine, sizeof stLine);
+  /* Hero status card */
+  { float h = 178; grp_h(y, h);
+    const char *bk = cfg ? setsync_backend_name() : T("Not configured");
+    float bw = text_width(bk, F_SMALL - 1, 800, 0.4f) + 32, bh = 38;
+    gfx_rrect(gx + 26, y + 24, bw, bh, bh / 2, cfg ? RGBA(34, 198, 138, 56) : WHITE_A(16));
+    gfx_ring(gx + 26, y + 24, bw, bh, bh / 2, 1.1f, cfg ? RGBA(68, 232, 168, 165) : WHITE_A(36));
+    text_draw(bk, gx + 26 + bw / 2, y + 24 + bh / 2 - text_line_height(F_SMALL - 1) / 2.0f, F_SMALL - 1, 800, cfg ? RGB(0x6c, 0xf5, 0xc2) : TXT2, 0.4f, 0, ALIGN_CENTER);
+    if (setsync_busy()) spinner(gx + gw - 46, y + 43, 14);
+    text_draw(stLine, gx + 26, y + 78, F_BODY, 700, TXT, 0, gw - 52, ALIGN_START);
+    char devLn[96]; snprintf(devLn, sizeof devLn, "ID: %s", setsync_device_id());
+    text_draw(devLn, gx + 26, y + 124, F_SMALL - 1, 600, TXT3, 0, gw - 52, ALIGN_START);
+    y = grp_end(); }
+  /* Setup card */
+  const char *u = store_root_get("syncUrl", ""), *c = store_root_get("syncCode", "");
+  int hasC = c && c[0];
+  char uDisp[120] = "", cDisp[80] = "";
+  if (u && u[0]) {
+    const char *h = strstr(u, "://"); h = h ? h + 3 : u;
+    snprintf(uDisp, sizeof uDisp, "%.42s%s", h, strlen(h) > 42 ? "\xe2\x80\xa6" : "");
+  }
+  if (hasC) {
+    size_t cl = strlen(c);
+    if (cl > 16) snprintf(cDisp, sizeof cDisp, "%.6s\xe2\x80\xa6%.4s", c, c + cl - 4);
+    else snprintf(cDisp, sizeof cDisp, "%s", c);
+  }
+  grp(y, 5 + (hasC ? 1 : 0));
+  rowSubOk = 1; act_row(y, "st_link", TINT_BLUE, T("Cloud URL"), uDisp[0] ? uDisp : T("Google Drive Apps Script / Cloudflare URL"), sync_url_paste, 0); y += RH;
+  act_row(y, "ph_star", TINT_PURPLE, T("Use GitHub Secret Gist"), NULL, sync_use_github, 0); y += RH;
+  rowSubOk = 1; act_row(y, "st_user", TINT_TEAL, T("Sync code / token"), hasC ? cDisp : T("Copy a sync code or GitHub token (6+ chars) first"), sync_code_paste, 0); y += RH;
+  act_row(y, "ph_plus", TINT_GREEN, T("Generate new sync code"), NULL, sync_code_gen, 0); y += RH;
+  if (hasC) { act_row(y, "st_link", TINT_GOLD, T("Copy sync code"), NULL, sync_code_copy, 0); y += RH; }
+  sw_row(y, T("Auto cloud sync"), NULL, "syncAuto", 1); y = grp_end();
+  /* Actions card */
+  if (cfg) {
+    grp(y, 4);
+    act_row(y, "st_update", TINT_GREEN, T("Sync now (two-way)"), NULL, sync_now_act, 0); y += RH;
+    act_row(y, "ph_down", TINT_BLUE, T("Restore settings from cloud"), NULL, sync_pull_act, 0); y += RH;
+    act_row(y, "st_new", TINT_ORANGE, T("Upload settings to cloud"), NULL, sync_push_act, 0); y += RH;
+    act_row(y, "st_out", TINT_RED, T("Clear cloud sync"), NULL, sync_clear_act, 0); y = grp_end();
+  }
+  return y + 24;
+}
 static float page_body(int pg, float y, const char **titleOut) { const char *title = *titleOut;
   switch (pg) {
     case P_MAIN: y = main_list(y);
@@ -640,7 +733,9 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         static const Opt MSO[] = { { "auto", "Auto" }, { "addon", "Installed addon (AIOMetadata)" }, { "tmdb", "Local TMDB (no addon needed)" } };
         static const Opt AMO[] = { { "off", "Normal" }, { "dialogue", "Dialogue Boost" }, { "night", "Night Audio" } };
         static const Opt NCO2[] = { { "auto", "Smart (Auto)" }, { "1500", "1.5 s (Low latency)" }, { "3000", "3 s (Balanced)" }, { "5000", "5 s (Generous)" }, { "8000", "8 s (Maximum)" } };
-        grp(y, 12);
+        static const Opt SLBO[] = { { "auto", "Auto" }, { "hun", "Hungarian" }, { "eng", "English" }, { "ger", "German" }, { "fre", "French" }, { "spa", "Spanish" }, { "ita", "Italian" }, { "pol", "Polish" }, { "cze", "Czech" }, { "slo", "Slovak" }, { "rum", "Romanian" }, { "off", "Off" } };
+        grp(y, 13);
+        ch_row(y, T("Preferred stream language"), NULL, "streamLangBoost", SLBO, N(SLBO), "auto"); y += RH;
         ch_row(y, T("Sound mode"), NULL, "audioMode", AMO, N(AMO), "off"); y += RH;
         ch_row(y, T("Buffer read-ahead"), NULL, "netCacheMs", NCO2, N(NCO2), "auto"); y += RH;
         ch_row(y, T("Sleep timer"), NULL, "sleepTimer", SLPO, N(SLPO), "0"); y += RH;
@@ -683,6 +778,7 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
     case P_AUDIO: title = T("Audio"); break; /* (gone: its one row is in Playback) */
     case P_PROF: title = T("Profiles"); y = prof_page(y); break;
     case P_ROWS: title = T("Arrange rows"); y = rows_page(y); break;
+    case P_SYNC: title = T("Cloud sync"); y = sync_page(y); break;
     case P_LOOK: title = T("Appearance"); y = look_preview(y); grp(y, 1); nav_row(y, NULL, 0, T("Arrange rows"), NULL, P_ROWS); y = grp_end();
       { static const Opt UIS[] = { { "85", "Compact (85%)" }, { "100", "Comfortable (100%)" }, { "110", "Large (110%)" }, { "120", "Extra large (120%)" } };
         static const Opt UIT[] = { { "90", "Small (90%)" }, { "100", "Comfortable (100%)" }, { "110", "Large (110%)" }, { "120", "Extra large (120%)" } };
