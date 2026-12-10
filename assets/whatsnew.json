@@ -1,20 +1,10 @@
 {
-  "version": "1.2.13",
+  "version": "1.2.14",
   "items": [
     {
-      "icon": "st_subs",
-      "title": "Consistent Subtitle Styling",
-      "text": "Outline thickness, drop shadow and alignment now apply to embedded MKV / styled cues too, not just external subtitles. The Settings preview matches the player exactly, including the background box around aligned lines."
-    },
-    {
       "icon": "st_look",
-      "title": "Smarter Pickers & Settings",
-      "text": "The language picker opens scrolled to your current language, long lists scroll smoothly, the update badge no longer overlaps its version, and metadata / upcoming-day changes refresh Home at once. Holding 2x no longer starts a seek or volume drag."
-    },
-    {
-      "icon": "st_sync",
-      "title": "Safer Cloud Sync & More Preferences",
-      "text": "A Drive or Cloudflare sync code is never sent to GitHub as a token, clearer saved confirmations, and more preferences now sync two-way (subtitle effects, HI preference, player shortcuts, download settings and more). Hungarian strings completed."
+      "title": "X-Ray Cast Without a TMDB Key",
+      "text": "The X-Ray cast list now falls back to Cinemeta's cast, director and writer names when no TMDB key is set (or an answer fails), showing monogram circles instead of an empty 'No cast information available' message."
     },
     "And much more."
   ],

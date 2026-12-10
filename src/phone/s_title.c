@@ -51,17 +51,19 @@ static void build_eps(void) {
     if (pv[0]) for (int k = 0; k < D.ne; k++) if (!strcmp(D.eps[k].id, pv)) for (int s = 0; s < D.ns; s++) if (D.seasons[s].sn == D.eps[k].sn) D.cur = s; }
   free(D.watched); D.watched = watched_map(); (void)n;
 }
-static void on_face(int i, const char *id, const char *img, void *ud) { (void)ud; if (i >= 0 && i < D.ncast && !D.credOn) { snprintf(D.face[i], sizeof D.face[i], "%s", img ? img : ""); snprintf(D.faceId[i], sizeof D.faceId[i], "%s", id ? id : ""); D.faceGot++; } }
+static void on_face(int i, const char *id, const char *img, void *ud) { (void)ud; if (i >= 0 && i < D.ncast && (!D.credOn || !D.face[i][0])) { snprintf(D.face[i], sizeof D.face[i], "%s", img ? img : ""); snprintf(D.faceId[i], sizeof D.faceId[i], "%s", id ? id : ""); D.faceGot++; } }
 /* the people as the TV gets them: TMDB's credits first (every photo, the part each plays, a film's director and
    writers), waited for 2 s at most; with none, the details' names looked up one by one (photos found by name) */
 static void cast_tick(void) {
   if (!D.gotMeta || D.credOn) return;
   const Credit *c = NULL; int n = credits_get(D.it.type, D.it.id, &c);
-  if (n > 0) { faces_cancel(); int k = 0;
+  if (n > 0) { faces_cancel(); int k = 0, rich = 0;
     for (int i = 0; i < n && k < CASTN; i++) { int dup = 0; for (int j = 0; j < k && !dup; j++) dup = !strcmp(D.cast[j], c[i].name); if (dup) continue;
-      snprintf(D.cast[k], sizeof D.cast[k], "%s", c[i].name); snprintf(D.face[k], sizeof D.face[k], "%s", c[i].img); D.faceId[k][0] = 0; D.tid[k] = c[i].tid;
+      snprintf(D.cast[k], sizeof D.cast[k], "%s", c[i].name); snprintf(D.face[k], sizeof D.face[k], "%s", c[i].img); D.faceId[k][0] = 0; D.tid[k] = c[i].tid; if (c[i].tid > 0 || c[i].img[0]) rich = 1;
       snprintf(D.role[k], sizeof D.role[k], "%s", c[i].kind == CRED_DIRECTOR ? T("Director") : c[i].kind == CRED_WRITER ? T("Writer") : c[i].role); k++; }
-    D.ncast = k; D.faceGot = k; D.credOn = 1; return; }
+    D.ncast = k; D.faceGot = k; D.credOn = 1;
+    if (!rich && !D.faceAsked) { D.faceAsked = 1; const char *names[CASTN]; for (int i = 0; i < D.ncast; i++) names[i] = D.cast[i]; if (D.ncast) faces_find(names, D.ncast, D.it.name, on_face, NULL); } /* (Cinemeta's names: their photos and IMDb ids found by name) */
+    return; }
   if (n < 0 && app_now() - D.castAt < 2.0) return; /* (on its way: the row waits for it) */
   if (!D.faceAsked) { D.faceAsked = 1; const char *names[CASTN]; for (int i = 0; i < D.ncast; i++) names[i] = D.cast[i]; if (D.ncast) faces_find(names, D.ncast, D.it.name, on_face, NULL); }
 }
