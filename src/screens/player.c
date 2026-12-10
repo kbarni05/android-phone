@@ -4295,7 +4295,7 @@ void player_xray_info(char *epLine, size_t epCap, char *desc, size_t dCap, char 
     } else if (P.genre[0]) snprintf(genres, gCap, "%s", T(P.genre));
   }
 }
-int player_xray_cast(int max, char (*names)[96], char (*roles)[96], char (*imgs)[300], int *kinds) {
+int player_xray_cast(int max, char (*names)[96], char (*roles)[96], char (*imgs)[300], int *kinds, int *tids) {
   if (!P.open || P.isTrailer || live_title() || !P.id[0] || max <= 0) return 0;
   const Credit *c = NULL; int n = credits_get(P.type, P.id, &c);
   if (n > 0 && c) {
@@ -4309,6 +4309,7 @@ int player_xray_cast(int max, char (*names)[96], char (*roles)[96], char (*imgs)
       else snprintf(roles[k], 96, "%s", c[i].kind == CRED_DIRECTOR ? T("Director") : c[i].kind == CRED_WRITER ? T("Writer") : "");
       snprintf(imgs[k], 300, "%s", c[i].img);
       kinds[k] = c[i].kind;
+      if (tids) tids[k] = c[i].tid;
       k++;
     }
     return k;
@@ -4317,11 +4318,68 @@ int player_xray_cast(int max, char (*names)[96], char (*roles)[96], char (*imgs)
   int k = 0;
   if (P.meta) {
     const cJSON *dr = js_arr(P.meta, "director"), *e;
-    if (dr) cJSON_ArrayForEach(e, dr) { if (k >= max || k >= 1 || !cJSON_IsString(e) || !e->valuestring[0]) continue; snprintf(names[k], 96, "%s", e->valuestring); snprintf(roles[k], 96, "%s", T("Director")); imgs[k][0] = 0; kinds[k] = CRED_DIRECTOR; k++; }
+    if (dr) cJSON_ArrayForEach(e, dr) { if (k >= max || k >= 1 || !cJSON_IsString(e) || !e->valuestring[0]) continue; snprintf(names[k], 96, "%s", e->valuestring); snprintf(roles[k], 96, "%s", T("Director")); imgs[k][0] = 0; kinds[k] = CRED_DIRECTOR; if (tids) tids[k] = 0; k++; }
     const cJSON *ca = js_arr(P.meta, "cast");
-    if (ca) cJSON_ArrayForEach(e, ca) { if (k >= max || !cJSON_IsString(e) || !e->valuestring[0]) continue; snprintf(names[k], 96, "%s", e->valuestring); roles[k][0] = 0; imgs[k][0] = 0; kinds[k] = CRED_CAST; k++; }
+    if (ca) cJSON_ArrayForEach(e, ca) { if (k >= max || !cJSON_IsString(e) || !e->valuestring[0]) continue; snprintf(names[k], 96, "%s", e->valuestring); roles[k][0] = 0; imgs[k][0] = 0; kinds[k] = CRED_CAST; if (tids) tids[k] = 0; k++; }
   }
   return k;
+}
+int player_xray_scenes(int max, double *times, char (*names)[96], int *kinds, int *curIdx) {
+  if (curIdx) *curIdx = -1;
+  if (!P.open || P.isTrailer || live_title() || max <= 0) return 0;
+  int n = 0; double nowT = video_time();
+  /* saved scene bookmark first if present */
+  { unsigned h = 2166136261u; const char *s = P.vid[0] ? P.vid : P.id; for (; *s; s++) h = (h ^ (unsigned char)*s) * 16777619u;
+    char bk[32]; snprintf(bk, sizeof bk, "bm_%08x", h); double bt = atof(store_get(bk, "0"));
+    if (bt > 1 && n < max) { times[n] = bt; snprintf(names[n], 96, "%s", T("Scene bookmark")); kinds[n] = 2; n++; } }
+  if (P.nchap >= 2) {
+    int kc = chap_at(nowT);
+    for (int i = 0; i < P.nchap && n < max; i++) {
+      char nb[96]; const char *cn = chap_name(i, nb, sizeof nb);
+      times[n] = P.chap[i].s; snprintf(names[n], 96, "%s", cn); kinds[n] = 0;
+      if (i == kc && curIdx) *curIdx = n;
+      n++;
+    }
+  } else {
+    if (P.recap.has && n < max) { times[n] = P.recap.s; snprintf(names[n], 96, "%s", T("Recap")); kinds[n] = 1; if (nowT >= P.recap.s && nowT <= P.recap.e && curIdx) *curIdx = n; n++; }
+    if (P.intro.has && n < max) { times[n] = P.intro.s; snprintf(names[n], 96, "%s", T("Intro")); kinds[n] = 1; if (nowT >= P.intro.s && nowT <= P.intro.e && curIdx) *curIdx = n; n++; }
+    if (P.outro.has && n < max) { times[n] = P.outro.s; snprintf(names[n], 96, "%s", T("Credits")); kinds[n] = 1; if (nowT >= P.outro.s && curIdx) *curIdx = n; n++; }
+  }
+  return n;
+}
+void player_xray_stream(char *vidInfo, size_t vCap, char *audInfo, size_t aCap, char *subInfo, size_t sCap, char *netInfo, size_t nCap) {
+  if (vCap) vidInfo[0] = 0; if (aCap) audInfo[0] = 0; if (sCap) subInfo[0] = 0; if (nCap) netInfo[0] = 0;
+  if (!P.open) return;
+  if (vCap) {
+    int vw = video_width(), vh = video_height();
+    const char *am = !strcmp(P.aspect, "fill") ? T("Fill the screen") : !strcmp(P.aspect, "zoom") ? T("Zoom") : T("Original");
+    if (vw > 0 && vh > 0) snprintf(vidInfo, vCap, "%dx%d  \xc2\xb7  %s%s%s", vw, vh, P.res && P.res[0] ? P.res : "", P.res && P.res[0] ? "  \xc2\xb7  " : "", am);
+    else snprintf(vidInfo, vCap, "%s%s%s", P.res && P.res[0] ? P.res : T("Video"), P.res && P.res[0] ? "  \xc2\xb7  " : "", am);
+  }
+  if (aCap) {
+    VidTrack a[16]; int na = aud_list(a, 16);
+    const VidTrack *c = P.curAud >= 0 && P.curAud < na ? &a[P.curAud] : NULL;
+    const char *am = store_get("audioMode", "off");
+    const char *ml = !strcmp(am, "night") ? T("Night Audio") : !strcmp(am, "dialogue") ? T("Dialogue Boost") : T("Normal");
+    if (c && c->name[0]) snprintf(audInfo, aCap, "%s  \xc2\xb7  %s", c->name, ml);
+    else snprintf(audInfo, aCap, "%s", ml);
+  }
+  if (sCap) {
+    if (!strcmp(P.curSub, "off") || !P.curSub[0]) snprintf(subInfo, sCap, "%s", T("Off"));
+    else {
+      const char *lang = "";
+      for (int i = 0; i < P.nchip; i++) if (P.chip[i].icon && !strcmp(P.chip[i].icon, "p_cc")) { lang = P.chip[i].t; break; }
+      if (fabs(P.subDelay) >= 0.01) snprintf(subInfo, sCap, "%s  \xc2\xb7  %+.2f s", lang[0] ? lang : T("Active"), P.subDelay);
+      else snprintf(subInfo, sCap, "%s", lang[0] ? lang : T("Active"));
+    }
+  }
+  if (nCap) {
+    double ahead = video_buffered_end() - video_time(); if (ahead < 0) ahead = 0;
+    const char *src = P.isP2p ? "P2P" : P.isHls ? "HLS" : (!strncmp(P.url, "file:", 5) ? T("On this phone") : "HTTP");
+    if (P.isP2p && P.p2pLine[0]) snprintf(netInfo, nCap, "%s  \xc2\xb7  %s", P.saddon[0] ? P.saddon : src, P.p2pLine);
+    else if (P.sizeTxt[0]) snprintf(netInfo, nCap, "%s  \xc2\xb7  %s  \xc2\xb7  +%.0f s", P.saddon[0] ? P.saddon : src, P.sizeTxt, ahead);
+    else snprintf(netInfo, nCap, "%s  \xc2\xb7  +%.0f s", P.saddon[0] ? P.saddon : src, ahead);
+  }
 }
 int player_torrent(void) { return P.open && (P.isP2p || P.resolving); } /* the engine is the film's now */
 int player_choosing(void) { return P.open && !P.isTrailer && !P.st.url[0]; } /* a title whose stream is still being chosen */
