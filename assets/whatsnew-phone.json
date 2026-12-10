@@ -1,15 +1,15 @@
 {
-  "version": "1.2.24",
+  "version": "1.2.25",
   "items": [
+    {
+      "icon": "st_lock",
+      "title": "High-Contrast Colour-Coded Parents Guide",
+      "text": "Larger, crisp startup viewer notice with deep smoked-glass contrast and clear intensity colour coding: emerald for Mild, amber for Moderate, and crimson for Severe."
+    },
     {
       "icon": "st_subs",
       "title": "1-Tap Subtitle Auto-Sync",
       "text": "Auto-sync now sits right at the top of the Subtitles tab AND inside Quick Tools, plus a synced Auto-sync on pick toggle in Settings › Subtitles that automatically lines up any downloaded subtitle you choose."
-    },
-    {
-      "icon": "st_look",
-      "title": "Snappier, HeroUI-Infused Liquid Glass",
-      "text": "HeroUI’s colored ambient accent glow, crisp 1px borders, and tactile press highlights are now fused straight into Liquid Glass—with faster elastic spring-back, snappier switches, and EASE_SNAP transitions everywhere."
     },
     "And much more."
   ],
