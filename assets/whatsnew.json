@@ -1,10 +1,20 @@
 {
-  "version": "1.2.14",
+  "version": "1.2.15",
   "items": [
     {
+      "icon": "pf_lock",
+      "title": "Parents Guide 2.0",
+      "text": "A full Parents tab in X-Ray: the five standard categories, the community's votes, a 0-10 intensity meter, consensus percentages and the examples people wrote. Spoilers stay hidden until you tap to reveal them, with the age and official certification together."
+    },
+    {
       "icon": "st_look",
-      "title": "X-Ray Cast Without a TMDB Key",
-      "text": "The X-Ray cast list now falls back to Cinemeta's cast, director and writer names when no TMDB key is set (or an answer fails), showing monogram circles instead of an empty 'No cast information available' message."
+      "title": "A Viewer Notice That Fits You",
+      "text": "The startup notice can be a full card with the strongest reason and an example, a compact pill, or off. The guide's meters can be segments, a bar or dots, in severity colours or your accent colour."
+    },
+    {
+      "icon": "set_net",
+      "title": "Steadier Network",
+      "text": "Transient GET failures (timeouts, 5xx, 429 with Retry-After) are retried twice with backoff, runaway responses are capped instead of exhausting memory, and the body buffer can no longer crash on allocation failure."
     },
     "And much more."
   ],

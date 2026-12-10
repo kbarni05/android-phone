@@ -126,6 +126,19 @@ static int xrTab, xrPersonOn, xrPersonTid, xrConfirmWork = -1; static char xrPNa
 static char xrCNames[12][96], xrCRoles[12][96], xrCImgs[12][300]; static int xrCKinds[12], xrCTids[12], xrCN;
 static double xrSTimes[32]; static char xrSNames[32][96]; static int xrSKinds[32], xrSN, xrSCur;
 static unsigned xrJumpTok;
+static ParGuide xrPg; static unsigned xrPgSess = 1, xrReveal; /* the Parents tab: the guide, what the viewer revealed, and the ask it belongs to */
+static void on_xrpg(const ParGuide *g, void *ud) { if ((unsigned)(uintptr_t)ud != xrPgSess) return; if (g) xrPg = *g; }
+static void xr_pg_ask(void) { extern const char *player_title_id(void); const char *id = player_title_id(); if (!id || strncmp(id, "tt", 2)) return; xrPgSess++; xrPg.n = 0; xrReveal = 0; parental_get(id, on_xrpg, (void *)(uintptr_t)xrPgSess); }
+static uint32_t pn_col(int lvl) {
+  if (!strcmp(store_get("pgColors", "severity"), "accent")) return lvl > 0 ? ACC2 : WHITE_A(120);
+  switch (lvl) { case PG_SEVERE: return RGB(0xf8, 0x71, 0x71); case PG_MODERATE: return RGB(0xfb, 0x92, 0x3c); case PG_MILD: return RGB(0xf5, 0xc5, 0x42); default: return RGB(0x6e, 0xe7, 0xb7); }
+}
+static void pn_meter(float x, float y, float w, int lvl, float score, uint32_t col) {
+  const char *m = store_get("pgMeter", "segments");
+  if (!strcmp(m, "dots")) { for (int d = 0; d < 4; d++) gfx_circle(x + 8 + d * 20, y + 5, 6, d < lvl ? col : WHITE_A(42)); return; }
+  if (!strcmp(m, "bar")) { gfx_rrect(x, y, w, 10, 5, WHITE_A(38)); float f = score / 10.0f; if (f > 0.02f) gfx_rrect(x, y, w * f, 10, 5, col); return; }
+  float seg = (w - 3 * 8) / 4.0f; for (int d = 0; d < 4; d++) gfx_rrect(x + d * (seg + 8), y, seg, 10, 5, d < lvl ? col : WHITE_A(38));
+}
 typedef struct { unsigned tok; char type[16], name[128], year[8], poster[240]; int tmdbId; } XrJumpReq;
 extern void player_open_title(const char *type, const char *id, const char *name, const char *year, const char *poster);
 static void on_xr_jump_imdb(const char *imdbId, void *ud) {
@@ -211,7 +224,7 @@ static void a_jump(int dir, int b) { (void)b; if (!can_seek()) return; hold_for_
 static double aspAt = -9; static Tween aspK; /* the size just changed: its name shown a moment in its pill */
 static void a_size(int a, int b) { (void)a; (void)b; player_next_aspect(); keep(); aspAt = app_now(); }
 static void a_next(int a, int b) { (void)a; (void)b; player_next(); }
-static void a_panel(int kind, int b) { (void)b; if (panel == kind) { a_back(0, 0); return; } if (!panel) { orgR = pillR[kind == 3 ? 4 : kind]; srcF = -1; } infoRow = -1; tween_set(&infoA, 0); panel = kind; shownKind = kind; memset(&panV, 0, sizeof panV); memset(&panV2, 0, sizeof panV2); memset(&tabV, 0, sizeof tabV); subStyle = 0; if (kind == 10) { xrPersonOn = 0; xrTab = 0; }
+static void a_panel(int kind, int b) { (void)b; if (panel == kind) { a_back(0, 0); return; } if (!panel) { orgR = pillR[kind == 3 ? 4 : kind]; srcF = -1; } infoRow = -1; tween_set(&infoA, 0); panel = kind; shownKind = kind; memset(&panV, 0, sizeof panV); memset(&panV2, 0, sizeof panV2); memset(&tabV, 0, sizeof tabV); subStyle = 0; if (kind == 10) { xrPersonOn = 0; xrTab = 0; xrReveal = 0; xrPg.n = 0; xr_pg_ask(); }
   if (kind >= 1 && kind <= 4) player_tray_open(kind); else player_tray_close();
   { void ph_live_panel_state(int on); void ph_live_panel_open(Scroll *list); ph_live_panel_state(kind == 9); if (kind == 9) ph_live_panel_open(&panV); }
   tween_to(&panA, 1, 0.36f, EASE_WEB); keep(); }
@@ -219,7 +232,8 @@ static const float SPEEDS[6] = { 0.5f, 0.75f, 1, 1.25f, 1.5f, 2 };
 static void a_speed(int i, int b) { (void)b; speed = SPEEDS[i]; pplat_rate(speed); }
 static void a_audmode(int m, int b) { (void)b; store_set("audioMode", m == 2 ? "night" : m == 1 ? "dialogue" : "off"); pplat_audio_mode(m); pplat_haptic_k(HK_PICK, 0.7f); keep(); }
 static void a_vboost(int idx, int b) { (void)b; static const float VB[5] = { 1.0f, 1.25f, 1.50f, 1.75f, 2.0f }; if (idx < 0 || idx > 4) return; vBoost = VB[idx]; int v = (int)(100 * vBoost + 0.5f); video_set_volume(v, 0); sentVol = v; pplat_haptic_k(HK_PICK, 0.7f); keep(); }
-static void a_xrtab(int i, int b) { (void)b; xrTab = i; xrPersonOn = 0; xrConfirmWork = -1; panV.pos = 0; pplat_haptic_k(HK_TICK, 0.5f); keep(); }
+static void a_xrtab(int i, int b) { (void)b; xrTab = i; xrPersonOn = 0; xrConfirmWork = -1; panV.pos = 0; if (i == 3 && !xrPg.n) xr_pg_ask(); pplat_haptic_k(HK_TICK, 0.5f); keep(); }
+static void a_xrreveal(int i, int b) { (void)b; if (i >= 0 && i < PG_CATS) xrReveal ^= 1u << i; pplat_haptic_k(HK_TICK, 0.5f); keep(); }
 static void a_xractor(int i, int b) { (void)b; if (i < 0 || i >= xrCN) return; xrPersonOn = 1; xrConfirmWork = -1; xrPersonTid = xrCTids[i]; snprintf(xrPName, sizeof xrPName, "%s", xrCNames[i]); snprintf(xrPRole, sizeof xrPRole, "%s", xrCRoles[i]); snprintf(xrPImg, sizeof xrPImg, "%s", xrCImgs[i]); panV.pos = 0; pplat_haptic_k(HK_PICK, 0.7f); keep(); }
 static void a_xrwork(int i, int b) { (void)b; xrConfirmWork = (xrConfirmWork == i) ? -1 : i; pplat_haptic_k(HK_TICK, 0.5f); keep(); }
 static void a_xrwork_go(int i, int b) {
@@ -630,6 +644,46 @@ static float xray_panel_draw(float x, float y, float w, float lt) {
     }
     return y + 12;
   }
+  if (xrTab == 3) { /* Parents guide: IMDb's votes as cards, the reasons, and what is behind a spoiler */
+    const ParGuide *g = &xrPg;
+    if (y + 60 > lt - 20 && y < SB_H) {
+      text_draw(T("Parents guide"), x + 10, y + 6, ph_font_px(26), 800, ACC2, 1.2f, w - 40, ALIGN_START);
+      if (g->n) { char ag[16]; if (g->age > 0) snprintf(ag, sizeof ag, "%d+", g->age); else snprintf(ag, sizeof ag, "%s", T("All ages"));
+        float aw = text_width(ag, ph_font_px(22), 800, 0) + 22; gfx_rrect(x + w - aw - 10, y + 2, aw, 38, 19, col_alpha(ACC, 0.3f)); text_draw(ag, x + w - aw / 2 - 10, y + 2 + (38 - text_line_height(ph_font_px(22))) / 2, ph_font_px(22), 800, WHITE_A(255), 0, 0, ALIGN_CENTER); }
+      gfx_rect(x + 8, y + 50, w - 16, 1, WHITE_A(22));
+    }
+    y += 62;
+    if (!g->n) { text_draw_wrapped(T("No parents guide votes yet"), x + 14, y + 12, w - 28, 3, ph_font_px(24), 500, WHITE_A(155), 0, ALIGN_START, 34); return y + 84; }
+    int tpx = ph_font_px(24), spx = ph_font_px(21), epx = ph_font_px(20);
+    if (g->votes > 0) { char n[16], vb[64]; snprintf(n, sizeof n, "%d", g->votes); snprintf(vb, sizeof vb, "%s", T1("Based on {n} votes", "n", n)); text_draw(vb, x + 14, y + 2, spx, 500, WHITE_A(150), 0, w - 28, ALIGN_START); y += 38; }
+    for (int i = 0; i < PG_CATS && i < g->n; i++) {
+      const ParCat *pc = &g->c[i]; float rh = 194; uint32_t col = pn_col(pc->lvl);
+      if (y + rh > lt - 20 && y < SB_H) {
+        float pk = ppress(x, y, w, rh);
+        gfx_rrect(x, y, w, rh, 22, WHITE_A(pk > 0 ? 18 : 10)); gfx_rrect_v(x, y, w, rh, 22, WHITE_A(12), WHITE_A(0));
+        gfx_ring(x, y, w, rh, 22, pc->lvl > 0 ? 1.4f : 1, pc->lvl > 0 ? col_alpha(col, 0.55f) : WHITE_A(24));
+        text_draw(parental_cat_name(pc->cat), x + 20, y + 16, tpx, 700, WHITE_A(248), 0, w - 40, ALIGN_START);
+        if (pc->total > 0) {
+          const char *lv = parental_level_name(pc->lvl); float lw = text_width(lv, spx, 700, 0) + 22;
+          gfx_rrect(x + 20, y + 50, lw, 32, 16, col_alpha(col, pc->lvl > 0 ? 0.26f : 0.12f)); gfx_ring(x + 20, y + 50, lw, 32, 16, 1, col_alpha(col, pc->lvl > 0 ? 0.7f : 0.3f));
+          text_draw(lv, x + 20 + lw / 2, y + 50 + (32 - text_line_height(spx)) / 2, spx, 700, pc->lvl > 0 ? col : WHITE_A(190), 0, 0, ALIGN_CENTER);
+          pn_meter(x + 20, y + 92, w - 40, pc->lvl, pc->score, col);
+          char sb[64]; snprintf(sb, sizeof sb, "%.1f/10", pc->score); text_draw(sb, x + 20, y + 108, epx, 700, WHITE_A(190), 0, 0, ALIGN_START);
+          int pct = (int)(100.0f * pc->votes[pc->lvl] / pc->total + 0.5f); snprintf(sb, sizeof sb, "%d%%", pct); text_draw(sb, x + w - 20, y + 108, epx, 600, WHITE_A(145), 0, 0, ALIGN_END);
+          float ey = y + 136; int shown = 0;
+          for (int e = 0; e < pc->nex && shown < 2 && ey < y + rh - 20; e++) {
+            if (pc->ex[e].spoiler && !(xrReveal & (1u << i))) { if (e == 0) { gfx_rrect(x + 20, ey, w - 40, 30, 15, WHITE_A(16)); text_draw(T("Spoiler · tap to show"), x + 32, ey + (30 - text_line_height(epx)) / 2, epx, 600, WHITE_A(150), 0, 0, ALIGN_START); ey += 36; } continue; }
+            int nl = text_draw_wrapped(pc->ex[e].t, x + 20, ey, w - 40, 2, epx, 500, WHITE_A(205), 0, ALIGN_START, epx + 5);
+            ey += nl * (epx + 5) + 6; shown++;
+          }
+          if (!pc->nex) text_draw(T("No examples yet"), x + 20, y + 136, epx, 500, WHITE_A(120), 0, w - 40, ALIGN_START);
+        } else text_draw(T("No votes yet"), x + 20, y + 60, spx, 500, WHITE_A(130), 0, w - 40, ALIGN_START);
+        phit(x, y, w, rh, a_xrreveal, i, 0);
+      }
+      y += rh + 12;
+    }
+    return y + 12;
+  }
   if (xrTab == 2) { /* Structured Liquid-Glass Stream Info cards */
     static char vI[180], aI[180], sI[180], nI[220];
     player_xray_stream(vI, sizeof vI, aI, sizeof aI, sI, sizeof sI, nI, sizeof nI);
@@ -834,17 +888,17 @@ static void panel_draw(void) {
   text_draw(title, tx, py + 70 - text_line_height(40) / 2.0f, 40, 800, WHITE_A(250), -0.3f, pw - (tx - px) - 120, ALIGN_START);
   circle(px + pw - 72, py + 70, 42, "ph_x", 0, a_back, 0);
   float top = py + 136;
-  /* X-Ray 2.0: 3-segment gliding tab switch (Overview | Scenes | Stream) */
+  /* X-Ray 2.0: 4-segment gliding tab switch (Overview | Scenes | Stream | Parents) */
   if (kind == 10 && !xrPersonOn) {
-    float sx = px + 28, totW = pw - 56, sw = totW / 3.0f, sh = 68;
+    float sx = px + 28, totW = pw - 56, sw = totW / 4.0f, sh = 68;
     static Tween xrSeg; tween_to(&xrSeg, (float)xrTab, 0.28f, EASE_WEB); tween_tick(&xrSeg, phDt);
     gfx_rrect(sx, top, totW, sh, sh / 2, WHITE_A(14)); gfx_ring(sx, top, totW, sh, sh / 2, 1.2f, WHITE_A(30));
     gfx_shadow(sx + xrSeg.v * sw + 3, top + 6, sw - 6, sh - 6, (sh - 6) / 2, 12, BLACK_A(80));
     gfx_rrect(sx + xrSeg.v * sw + 3, top + 3, sw - 6, sh - 6, (sh - 6) / 2, WHITE_A(242));
-    const char *tl[3] = { T("Overview"), T("Scenes"), T("Stream") }; int tpx = ph_font_px(25);
-    for (int i = 0; i < 3; i++) {
+    const char *tl[4] = { T("Overview"), T("Scenes"), T("Stream"), T("Parents") }; int tpx = ph_font_px(24);
+    for (int i = 0; i < 4; i++) {
       float cx2 = sx + i * sw, k = clampf(1 - fabsf(xrSeg.v - (float)i), 0, 1);
-      text_draw(tl[i], cx2 + sw / 2, top + sh / 2 - text_line_height(tpx) / 2.0f, tpx, 800, col_mix(WHITE_A(222), RGB(14, 12, 20), k), 0, sw - 14, ALIGN_CENTER);
+      text_draw(tl[i], cx2 + sw / 2, top + sh / 2 - text_line_height(tpx) / 2.0f, tpx, 800, col_mix(WHITE_A(222), RGB(14, 12, 20), k), 0, sw - 10, ALIGN_CENTER);
       phit(cx2, top, sw, sh, a_xrtab, i, 0);
     }
     top += 88;
@@ -934,25 +988,36 @@ static void panel_draw(void) {
    (amber when severe), coming in one after the other; top left, under the title while the controls show ---- */
 static struct { ParGuide g; int age; unsigned sess; double at; char id[SB_ID]; Tween a; } PGN;
 static void on_pgn(const ParGuide *g, void *ud) { if ((unsigned)(uintptr_t)ud != PGN.sess || !g || !g->n || !player_live()) return;
-  int sev = 0, mod = 0; for (int i = 0; i < g->n; i++) { sev += g->lvl[i] == PG_SEVERE; mod += g->lvl[i] == PG_MODERATE; }
-  PGN.g = *g; PGN.age = sev >= 3 ? 18 : sev ? 16 : mod ? 13 : 7; PGN.at = app_now(); }
+  PGN.g = *g; PGN.age = g->age; PGN.at = app_now(); }
 static void notice_draw(float osd) {
   extern const char *player_title_id(void); const char *id = player_title_id();
   if (strcmp(id, PGN.id)) { snprintf(PGN.id, sizeof PGN.id, "%s", id); PGN.at = 0; PGN.g.n = 0; PGN.sess++; tween_set(&PGN.a, 0); }
   static unsigned asked; if (asked != PGN.sess && player_live() && !player_is_trailer() && !strncmp(id, "tt", 2)) { asked = PGN.sess; parental_get(id, on_pgn, (void *)(uintptr_t)PGN.sess); } /* asked as the picture comes */
-  int on = PGN.at > 0 && app_now() - PGN.at < 6.0 && !panel && posA.to < 0.5f; /* (never under the Position or Size bar) */ tween_to(&PGN.a, on ? 1 : 0, on ? 0.5f : 0.55f, EASE_CSS_EASE); tween_tick(&PGN.a, phDt); if (PGN.a.v < 0.004f) return;
+  const char *pm = store_get("pgNotice", "full"); double dur = !strcmp(pm, "full") ? 8.0 : 6.0;
+  int on = strcmp(pm, "off") && PGN.at > 0 && app_now() - PGN.at < dur && !panel && posA.to < 0.5f; /* (never under the Position or Size bar) */ tween_to(&PGN.a, on ? 1 : 0, on ? 0.5f : 0.55f, EASE_CSS_EASE); tween_tick(&PGN.a, phDt); if (PGN.a.v < 0.004f) return;
   float t = (float)(app_now() - PGN.at), h = 50, x = 40 + (1 - PGN.a.v) * -14, y = 24 + osd * (96 + 8 + 36 + 22); /* the controls up: under the title's logo and its line, out of their way */ char ag[8]; snprintf(ag, sizeof ag, "%d+", PGN.age);
   float nw[PG_CATS]; for (int c = 0; c < PG_CATS; c++) nw[c] = text_width(parental_cat_name(c), 21, 600, 0);
-  float bw = text_width(ag, 24, 800, 0) + 22, w = 8 + bw + 14; for (int i = 0; i < PGN.g.n; i++) w += nw[PGN.g.cat[i]] + 8 + 2 * 10 + 7 + (i + 1 < PGN.g.n ? 18 : 16);
+  int shown = 0, anyLvl = 0; for (int i = 0; i < PGN.g.n; i++) if (PGN.g.c[i].lvl > 0) { shown++; anyLvl = 1; }
+  float bw = text_width(ag, 24, 800, 0) + 22, w = 8 + bw + 14; for (int i = 0; i < PGN.g.n; i++) if (PGN.g.c[i].lvl > 0) w += nw[PGN.g.c[i].cat] + 8 + 2 * 10 + 7 + (--shown ? 18 : 16);
   float fitK = w > SB_W - 80 - (osd > 0.5f ? 0 : 0) ? (SB_W - 80) / w : 1; gfx_scale_push(fitK, fitK, x, y); /* never cut by the screen's edge: smaller when long */
   gfx_opacity_push(PGN.a.v); gfx_rrect(x, y, w, h, h / 2, RGBA(10, 12, 22, 160)); gfx_ring(x, y, w, h, h / 2, 1.5f, WHITE_A(46));
   float bx = x + 7, by = y + 7; gfx_rrect(bx, by, bw, h - 14, (h - 14) / 2, col_alpha(ACC | 0xff000000u, 0.45f)); text_draw(ag, bx + bw / 2, by + (h - 14 - text_line_height(24)) / 2, 24, 800, WHITE_A(255), 0, 0, ALIGN_CENTER);
   float rx = bx + bw + 14, ry = y + (h - text_line_height(21)) / 2, cy = y + h / 2;
-  for (int i = 0; i < PGN.g.n; i++) { float k = clampf((t - 0.25f - i * 0.12f) / 0.35f, 0, 1); k = 1 - (1 - k) * (1 - k); int c = PGN.g.cat[i], lv = PGN.g.lvl[i];
+  for (int i = 0; i < PGN.g.n; i++) { const ParCat *pc = &PGN.g.c[i]; if (pc->lvl <= 0) continue; float k = clampf((t - 0.25f - i * 0.12f) / 0.35f, 0, 1); k = 1 - (1 - k) * (1 - k); int c = pc->cat, lv = pc->lvl;
     if (k > 0.004f) { gfx_opacity_push(k); text_draw(parental_cat_name(c), rx, ry, 21, 600, WHITE_A(225), 0, 0, ALIGN_LEFT);
       for (int d = 0; d < 3; d++) gfx_circle(rx + nw[c] + 8 + 3.5f + d * 10, cy, 3.5f, d < lv ? (lv == PG_SEVERE ? RGB(0xf0, 0xb9, 0x4a) : WHITE_A(220)) : WHITE_A(55));
       gfx_opacity_pop(); }
     rx += nw[c] + 8 + 2 * 10 + 7 + 18; }
+  if (!strcmp(pm, "full")) {
+    int top = -1; float bs = -1; for (int i = 0; i < PGN.g.n; i++) { const ParCat *pc = &PGN.g.c[i]; if (pc->lvl > 0 && pc->score > bs) { bs = pc->score; top = i; } }
+    if (top >= 0) { const ParCat *pc = &PGN.g.c[top]; const char *ex = "";
+      for (int e = 0; e < pc->nex; e++) if (!pc->ex[e].spoiler || !strcmp(store_get("pgSpoilers", "blur"), "show")) { ex = pc->ex[e].t; break; }
+      char ln[420]; if (ex[0]) snprintf(ln, sizeof ln, "%s  ·  %s: %s", parental_cat_name(pc->cat), parental_level_name(pc->lvl), ex);
+      else { char n[12]; snprintf(n, sizeof n, "%d", pc->total); snprintf(ln, sizeof ln, "%s  ·  %s  ·  %s", parental_cat_name(pc->cat), parental_level_name(pc->lvl), T1("Based on {n} votes", "n", n)); }
+      float lw = fminf(text_width(ln, 17, 500, 0) + 30, SB_W - 80), ly = y + h + 8;
+      gfx_rrect(x, ly, lw, 32, 16, RGBA(10, 12, 22, 150)); gfx_ring(x, ly, lw, 32, 16, 1.2f, WHITE_A(40));
+      text_draw(ln, x + 15, ly + (32 - text_line_height(17)) / 2, 17, 500, WHITE_A(210), 0, lw - 28, ALIGN_LEFT); }
+  }
   gfx_opacity_pop(); gfx_scale_pop();
 }
 /* ---- the frame ---- */

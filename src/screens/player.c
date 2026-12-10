@@ -3008,11 +3008,10 @@ static int stalled(VidState vs) {
    nothing (or cannot be reached), the official rating's age alone (TMDB). Nothing usable within 5 s: no notice. */
 static void pg_decide(void) {
   if (P.pg.at || !P.pg.asked || now_() - P.pg.askAt > 5) return; /* (shown once; never late) */
-  if (P.pg.guideIn && P.pg.g.n) { int sev = 0, mod = 0; for (int i = 0; i < P.pg.g.n; i++) { sev += P.pg.g.lvl[i] == PG_SEVERE; mod += P.pg.g.lvl[i] == PG_MODERATE; }
-    P.pg.age = sev >= 3 ? 18 : sev ? 16 : mod ? 13 : 7; P.pg.at = now_(); return; }
+  if (P.pg.guideIn && P.pg.g.n) { P.pg.age = P.pg.g.age; P.pg.at = now_(); return; }
   if (P.pg.guideIn && P.pg.certIn && P.pg.certAge >= 0) { P.pg.age = P.pg.certAge; P.pg.at = now_(); } /* (the age alone, no reasons) */
 }
-static void on_pg(const ParGuide *g, void *ud) { if (!P.open || P.closing || (unsigned)(uintptr_t)ud != P.pg.sess) return; if (g) P.pg.g = *g; P.pg.guideIn = 1; fprintf(stderr, "[notice] guide: %d reasons\n", g ? g->n : -1); pg_decide(); }
+static void on_pg(const ParGuide *g, void *ud) { if (!P.open || P.closing || (unsigned)(uintptr_t)ud != P.pg.sess) return; if (g) P.pg.g = *g; P.pg.guideIn = 1; fprintf(stderr, "[notice] guide: %d votes, age %d\n", g ? g->votes : -1, g ? g->age : -1); pg_decide(); }
 static void on_age(const Rating *r, void *ud) { if (!P.open || P.closing || (unsigned)(uintptr_t)ud != P.pg.sess) return; P.pg.certAge = rating_age(r); P.pg.certIn = 1; snprintf(P.pg.cert, sizeof P.pg.cert, "%s", r ? r->rating : ""); P.pg.desc[0] = 0; for (int i = 0; r && i < r->ndesc && i < 3; i++) { size_t l = strlen(P.pg.desc); snprintf(P.pg.desc + l, sizeof P.pg.desc - l, "%s%s", l ? ", " : "", r->desc[i]); } /* (the rating's own reasons, when it gives them) */ fprintf(stderr, "[notice] rating \"%s\" -> age %d\n", r ? r->rating : "", P.pg.certAge); pg_decide(); }
 static void pg_ask(void) {
 #ifdef SB_PHONE
@@ -3074,7 +3073,7 @@ static void css(void) {
 #else
   mo_to(&P.p2pA, P.isP2p && P.p2pLine[0] && osd ? 1 : 0, .3f, C_EASE, 0); mo_to(&P.srcA, !P.isP2p && P.src[0] && osd ? 1 : 0, .3f, C_EASE, 0); /* (a link or the phone: said in the same place) */
 #endif
-  { int on = P.pg.at > 0 && now_() - P.pg.at < 6.0; /* 6 s from when it comes, controls or not, then it fades; once only */
+  { const char *pm = store_get("pgNotice", "full"); double dur = !strcmp(pm, "full") ? 8.0 : 6.0; int on = strcmp(pm, "off") && P.pg.at > 0 && now_() - P.pg.at < dur; /* (the choice: full, compact, off) */
     mo_to(&P.pgA, on ? 1 : 0, on ? .5f : .55f, C_EASE, 0); mo_to(&P.pgY, on ? 0 : -14, on ? .6f : .55f, C_OUT, 0); }
   if (P.tray.kind > 0) { mo_to(&P.tray.open, 1, .38f, C_TRIN, 0); mo_to(&P.tray.openA, 1, .18f, C_EASE, 0); }
   else { mo_to(&P.tray.open, .12f, .26f, C_TROUT, 0); mo_to(&P.tray.openA, 0, .2f, C_EASE, .04f); }
@@ -3710,9 +3709,10 @@ static void draw_osd(void) {
      accent badge, then what for, each with three small dots for how much; the reasons come in one after the other */
   if (P.pgA.v > 0.001f) { float x = 72 + P.pgY.v, y = 52 + (46 + 14) * fmaxf(P.p2pA.v, P.srcA.v), h = 52, t = (float)(now_() - P.pg.at); char ag[40]; if (P.pg.age > 0) snprintf(ag, sizeof ag, "%d+", P.pg.age); else snprintf(ag, sizeof ag, "%s", T("All ages"));
     static float nw[PG_CATS]; static unsigned lg; if (lg != i18n_gen() || !nw[0]) { lg = i18n_gen(); for (int c = 0; c < PG_CATS; c++) nw[c] = text_width(parental_cat_name(c), 22, 600, 0); }
-    float bw = text_width(ag, 25, 800, 0) + 22, /* (the age a step above the rest) */ w = 9 + bw + 16; for (int i = 0; i < P.pg.g.n; i++) w += nw[P.pg.g.cat[i]] + 9 + 2 * 10 + 7 + (i + 1 < P.pg.g.n ? 20 : 18); if (!P.pg.g.n) w = 9 + bw + 9; /* (the age alone) */
+    int shown = 0, anyLvl = 0; for (int i = 0; i < P.pg.g.n; i++) if (P.pg.g.c[i].lvl > 0) { shown++; anyLvl = 1; }
+    float bw = text_width(ag, 25, 800, 0) + 22, /* (the age a step above the rest) */ w = 9 + bw + 16; for (int i = 0; i < P.pg.g.n; i++) if (P.pg.g.c[i].lvl > 0) w += nw[P.pg.g.c[i].cat] + 9 + 2 * 10 + 7 + (--shown ? 20 : 18); if (!anyLvl) w = 9 + bw + 9; /* (the age alone) */
     gfx_opacity_push(P.pgA.v);
-    if (!P.pg.g.n) { /* the age alone: one pill, the official rating beside it when there is one ("TV-MA · 16+") */
+    if (!anyLvl) { /* the age alone: one pill, the official rating beside it when there is one ("TV-MA · 16+") */
       char one[200]; int same = !P.pg.cert[0] || !strcmp(P.pg.cert, ag) || (atoi(P.pg.cert) == P.pg.age && strchr(P.pg.cert, '+')); snprintf(one, sizeof one, same ? "%s" : "%s  ·  %s", same ? ag : P.pg.cert, ag);
       if (P.pg.desc[0]) { size_t l = strlen(one); snprintf(one + l, sizeof one - l, "  ·  %s", P.pg.desc); } /* and what for, as the rating says */
       float ow = text_width(one, 25, 800, 0) + 48; lglass_shell(x, y, ow, h, h / 2, RGBA(10, 12, 22, 150), 1); text_draw(one, x + ow / 2, y + (h - text_line_height(25)) / 2, 25, 800, WHITE_A(250), 0, 0, ALIGN_CENTER);
@@ -3721,11 +3721,20 @@ static void draw_osd(void) {
     lglass_shell(x, y, w, h, h / 2, RGBA(10, 12, 22, 150), 1);
     float bx = x + 7, by = y + 7; gfx_rrect(bx, by, bw, h - 14, (h - 14) / 2, acc_a(0.35f)); text_draw(ag, bx + bw / 2, by + (h - 14 - text_line_height(25)) / 2, 25, 800, WHITE_A(255), 0, 0, ALIGN_CENTER);
     float rx = bx + bw + 16, ry = y + (h - text_line_height(22)) / 2, cy = y + h / 2;
-    for (int i = 0; i < P.pg.g.n; i++) { float k = (t - 0.25f - i * 0.12f) / 0.35f; k = k < 0 ? 0 : k > 1 ? 1 : k; k = 1 - (1 - k) * (1 - k); int c = P.pg.g.cat[i], lv = P.pg.g.lvl[i];
+    for (int i = 0; i < P.pg.g.n; i++) { const ParCat *pc = &P.pg.g.c[i]; if (pc->lvl <= 0) continue; float k = (t - 0.25f - i * 0.12f) / 0.35f; k = k < 0 ? 0 : k > 1 ? 1 : k; k = 1 - (1 - k) * (1 - k); int c = pc->cat, lv = pc->lvl;
       if (k > 0.004f) { gfx_opacity_push(k); text_draw(parental_cat_name(c), rx, ry, 22, 600, WHITE_A(225), 0, 0, ALIGN_LEFT);
         for (int d = 0; d < 3; d++) gfx_circle(rx + nw[c] + 9 + 3.5f + d * 10, cy, 3.5f, d < lv ? (lv == PG_SEVERE ? RGB(0xf0, 0xb9, 0x4a) : WHITE_A(220)) : WHITE_A(55));
         gfx_opacity_pop(); }
       rx += nw[c] + 9 + 2 * 10 + 7 + 20; }
+    if (!strcmp(store_get("pgNotice", "full"), "full")) {
+      int top = -1; float bs = -1; for (int i = 0; i < P.pg.g.n; i++) { const ParCat *pc = &P.pg.g.c[i]; if (pc->lvl > 0 && pc->score > bs) { bs = pc->score; top = i; } }
+      if (top >= 0) { const ParCat *pc = &P.pg.g.c[top]; const char *ex = "";
+        for (int e = 0; e < pc->nex; e++) if (!pc->ex[e].spoiler || !strcmp(store_get("pgSpoilers", "blur"), "show")) { ex = pc->ex[e].t; break; }
+        char ln[420]; if (ex[0]) snprintf(ln, sizeof ln, "%s  ·  %s: %s", parental_cat_name(pc->cat), parental_level_name(pc->lvl), ex);
+        else { char n[12]; snprintf(n, sizeof n, "%d", pc->total); snprintf(ln, sizeof ln, "%s  ·  %s  ·  %s", parental_cat_name(pc->cat), parental_level_name(pc->lvl), T1("Based on {n} votes", "n", n)); }
+        float lw = fminf(text_width(ln, 19, 500, 0) + 36, 900), ly = y + h + 9;
+        lglass_shell(x, ly, lw, 36, 18, RGBA(10, 12, 22, 135), 1);
+        text_draw(ln, x + 18, ly + (36 - text_line_height(19)) / 2, 19, 500, WHITE_A(215), 0, lw - 32, ALIGN_LEFT); } }
     gfx_opacity_pop(); } }
   /* top left, with the controls: a torrent's peers and speed */
   if (P.p2pA.v > 0.001f) { gfx_opacity_push(P.p2pA.v); static TMemo p2W; float tw = tm_width(&p2W, P.p2pLine, 24, 600, 0), w = 16 + 10 + 12 + tw + 20 + 4;

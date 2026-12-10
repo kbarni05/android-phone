@@ -60,7 +60,7 @@ static const Opt VOL[] __attribute__((unused)) = { { "10", "10%" }, { "20", "20%
 static const Opt ACCENTS[] = { { "logo", "From the logo" }, { "adaptive", "From the artwork" }, { "purple", "Purple" }, { "violet", "Violet" }, { "fuchsia", "Fuchsia" }, { "pink", "Pink" }, { "rose", "Rose" }, { "red", "Red" }, { "orange", "Orange" }, { "amber", "Amber" }, { "gold", "Gold" }, { "lime", "Lime" }, { "green", "Green" }, { "emerald", "Emerald" }, { "teal", "Teal" }, { "cyan", "Cyan" }, { "sky", "Sky" }, { "blue", "Blue" }, { "indigo", "Indigo" }, { "lavender", "Lavender" }, { "plum", "Plum" }, { "magenta", "Magenta" }, { "coral", "Coral" }, { "peach", "Peach" }, { "sand", "Sand" }, { "olive", "Olive" }, { "mint", "Mint" }, { "ocean", "Ocean" }, { "slate", "Slate" }, { "graphite", "Graphite" } };
 #define N(a) ((int)(sizeof(a) / sizeof(a)[0]))
 
-enum { P_MAIN = 0, P_PLAY, P_SUBS, P_AUDIO, P_NIGHT, P_NET, P_LOOK, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_SYNC, P_N };
+enum { P_MAIN = 0, P_PLAY, P_SUBS, P_PG, P_AUDIO, P_NIGHT, P_NET, P_LOOK, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_SYNC, P_N };
 typedef struct { int page; Scroll v[P_N]; int pickKey; const Opt *pickOpts; int pickN; char code[8]; double codeAt; int syncing; } St;
 static St S;
 static float rowY;
@@ -587,10 +587,11 @@ static float main_list(float y) {
       const cJSON *u = store_node("user"); int in = sb_signed_in(); (void)u;
       if (profiles_on()) { const Profile *p = profiles_get(profiles_active()); char nm[64] = ""; if (p) profiles_short(p->name, nm, sizeof nm); grp(y, 1); face_row(y, p, T("Profiles"), nm, page_act, P_PROF); y = grp_end(); } /* (who is watching, first) */
       /* Group 1: Watch (Playback, Subtitles, Audio, Night & Comfort, Downloads) */
-      y += head(y, T("Watch")); grp(y, 5);
+      y += head(y, T("Watch")); grp(y, 6);
       { char pv[48]; snprintf(pv, sizeof pv, "%s s", store_get("seekStep", "10"));
         nav_val_row(y, "st_play", TINT_GREEN, T("Playback"), pv, P_PLAY); y += RH; }
       nav_val_row(y, "st_subs", TINT_BLUE, T("Subtitles"), lang_opt_label(store_get("subsLang", ""), "Off"), P_SUBS); y += RH;
+      { const char *pm = store_get("pgNotice", "full"); nav_val_row(y, "pf_lock", TINT_PINK, T("Parents guide"), !strcmp(pm, "off") ? T("Off") : !strcmp(pm, "compact") ? T("Compact") : T("Full"), P_PG); y += RH; }
       { const char *am = store_get("audioMode", "off");
         const char *av = !strcmp(am, "night") ? T("Night Audio") : !strcmp(am, "dialogue") ? T("Dialogue Boost") : lang_opt_label(store_get("defaultAudioTrack", "orig"), "Original");
         nav_val_row(y, "st_audio", TINT_ORANGE, T("Audio"), av, P_AUDIO); y += RH; }
@@ -874,6 +875,19 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         ch_row(y, T("Subtitle delay step"), NULL, "subDelayStep", DSO, N(DSO), "0.25"); y += RH; }
       ch_row(y, T("Styled subtitles"), NULL, "subsAssStyle", ASSO, N(ASSO), "styled"); y = grp_end();
       break;
+    case P_PG: title = T("Parents guide"); {
+      static const Opt PN[] = { { "full", "Full card" }, { "compact", "Compact pill" }, { "off", "Off" } };
+      static const Opt SPO[] = { { "blur", "Blur until revealed" }, { "show", "Show" }, { "hide", "Hide" } };
+      static const Opt MET[] = { { "segments", "Segments" }, { "bar", "Bar" }, { "dots", "Dots" } };
+      static const Opt COL[] = { { "severity", "Severity colours" }, { "accent", "Accent colour" } };
+      y += head(y, T("Notice")); grp(y, 1);
+      ch_row(y, T("Startup viewer notice"), T("An age and the reasons as a film starts"), "pgNotice", PN, N(PN), "full"); y = grp_end();
+      y += head(y, T("Spoilers")); grp(y, 1);
+      ch_row(y, T("Spoiler examples"), NULL, "pgSpoilers", SPO, N(SPO), "blur"); y = grp_end();
+      y += head(y, T("Look")); grp(y, 2);
+      ch_row(y, T("Intensity meter"), NULL, "pgMeter", MET, N(MET), "segments"); y += RH;
+      ch_row(y, T("Guide colours"), NULL, "pgColors", COL, N(COL), "severity"); y = grp_end();
+      break; }
     case P_AUDIO: title = T("Audio"); {
       static const Opt AMO[] = { { "off", "Normal" }, { "dialogue", "Dialogue Boost" }, { "night", "Night Audio" } };
       y += head(y, T("Audio output"));
