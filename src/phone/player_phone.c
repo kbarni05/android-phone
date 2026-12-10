@@ -98,27 +98,14 @@ static void fmt(double t, char *o, size_t cap) { int s = (int)(t < 0 ? 0 : t); i
    words; before the picture runs (no copy of it yet) the plain glass it had */
 int ph_liquid_pic(float x, float y, float w, float h, float r, float press);
 static void pglass(float x, float y, float w, float h, float r, uint32_t live, uint32_t plain, int plainGlass, float press) {
-  if (ui_heroui()) {
-    (void)live; (void)plainGlass;
-    int isAcc = ((plain & 0xffffffu) == (ACC & 0xffffffu));
-    if (isAcc) {
-      gfx_shadow(x, y + 6, w, h, r, 24, col_alpha(ACC | 0xff000000u, 0.36f));
-      gfx_rrect_v(x, y, w, h, r, col_alpha(ACC2 | 0xff000000u, 0.96f), col_alpha(ACC | 0xff000000u, 0.96f));
-      gfx_ring(x, y, w, h, r, 1.2f, col_alpha(col_mix(ACC2 | 0xff000000u, WHITE_A(255), 0.35f), 0.7f));
-    } else {
-      gfx_shadow(x, y + 6, w, h, r, 24, BLACK_A(90));
-      gfx_rrect_v(x, y, w, h, r, RGBA(39, 39, 42, 232), RGBA(24, 24, 27, 238));
-      if (press > 0.01f) gfx_rrect(x, y, w, h, r, WHITE_A((int)(22 * press)));
-      gfx_ring(x, y, w, h, r, 1.2f, RGBA(82, 82, 91, 200));
-    }
-    return; }
   if (ui_solid_glass()) { (void)live; (void)plainGlass; (void)press; gfx_rrect(x, y, w, h, r, (plain & 0xffffffu) | 0xe8000000u); return; } /* (Display › Glass: solid panes) */
+  if ((plain & 0xffffffu) == (ACC & 0xffffffu)) gfx_shadow(x, y + 6, w, h, r, 24, col_alpha(ACC | 0xff000000u, 0.34f));
   if (ph_liquid_pic(x, y, w, h, r, press)) { if (live & 0xff000000u) gfx_rrect(x, y, w, h, r, live); return; }
   if (plainGlass) ph_glass(x, y, w, h, r, plain); else gfx_rrect(x, y, w, h, r, plain); }
 static void circle(float cx, float cy, float r, const char *icon, int lit, PFn fn, int a) {
-  float pk = ppress(cx - r, cy - r, 2 * r, 2 * r), k = 1 - 0.1f * pk; gfx_scale_push(k, k, cx, cy);
-  pglass(cx - r, cy - r, 2 * r, 2 * r, r, lit ? col_alpha(ACC, 0.72f) : BLACK_A(62), lit ? col_alpha(ACC, 0.85f) : BLACK_A(115), 0, pk); gfx_ring(cx - r, cy - r, 2 * r, 2 * r, r, 1.5f, WHITE_A(lit ? 0 : 40));
-  if (pk > 0) gfx_circle(cx, cy, r, WHITE_A((int)(40 * pk))); icon_draw(icon, cx - r * 0.55f, cy - r * 0.55f, r * 1.1f, lit ? ACC_FG : WHITE_A(240)); gfx_scale_pop();
+  float pk = ppress(cx - r, cy - r, 2 * r, 2 * r), k = 1 - 0.12f * pk; gfx_scale_push(k, k, cx, cy);
+  pglass(cx - r, cy - r, 2 * r, 2 * r, r, lit ? col_alpha(ACC, 0.72f) : BLACK_A(62), lit ? col_alpha(ACC, 0.85f) : BLACK_A(115), 0, pk); gfx_ring(cx - r, cy - r, 2 * r, 2 * r, r, 1.5f, lit ? col_alpha(col_mix(ACC2 | 0xff000000u, WHITE_A(255), 0.45f), 0.72f) : WHITE_A(44));
+  if (pk > 0) gfx_circle(cx, cy, r, WHITE_A((int)(46 * pk))); icon_draw(icon, cx - r * 0.55f, cy - r * 0.55f, r * 1.1f, lit ? ACC_FG : WHITE_A(240)); gfx_scale_pop();
   if (fn) phit(cx - r - 14, cy - r - 14, 2 * r + 28, 2 * r + 28, fn, a, 0);
 }
 /* a pill's icons: one, or two joined by a slash ("p_cc/p_spk": subtitles and sound in one) */

@@ -221,15 +221,12 @@ void switch_draw(float x, float y, int on) {
   for (int i = 0; i < n; i++) if (fabsf(sw[i].x - x) < 4 && fabsf(sw[i].y - y) < 200 && sw[i].frame != app_frame()) { k = i; break; }
   if (k < 0) { k = n < 24 ? n++ : (int)(app_frame() % 24); sw[k].x = x; sw[k].y = y; sw[k].seen = 0; }
   if (!sw[k].seen || fabsf(sw[k].y - y) > 120) { tween_set(&sw[k].t, on); sw[k].seen = 1; } sw[k].x = x; sw[k].y = y; sw[k].frame = app_frame();
-  tween_to(&sw[k].t, on, 0.28f, EASE_OUT_BACK); tween_tick(&sw[k].t, phDt); float v = sw[k].t.v, c = clampf(v, 0, 1);
+  tween_to(&sw[k].t, on, 0.20f, EASE_OUT_BACK); tween_tick(&sw[k].t, phDt); float v = sw[k].t.v, c = clampf(v, 0, 1);
   float w = 82, h = 46, d = h - 8, mid = 4 * c * (1 - c), kw = d + 14 * mid, kx = x + 4 + (w - 8 - kw) * clampf(v, -0.05f, 1.05f);
-  if (ui_heroui()) {
-    if (c > 0.05f) gfx_shadow(x, y + 2, w, h, h / 2, 12, col_alpha(ACC | 0xff000000u, 0.36f * c));
-    gfx_rrect(x, y, w, h, h / 2, col_mix(RGBA(63, 63, 70, 240), ACC | 0xff000000u, c));
-    gfx_ring(x, y, w, h, h / 2, 1.0f, col_mix(RGBA(113, 113, 122, 160), col_alpha(col_mix(ACC2 | 0xff000000u, WHITE_A(255), 0.3f), 0.7f), c));
-    gfx_shadow(kx, y + 5, kw, d, d / 2, 7, BLACK_A(75)); gfx_rrect(kx, y + 4, kw, d, d / 2, WHITE_A(255));
-    return; }
-  gfx_rrect(x, y, w, h, h / 2, col_mix(WHITE_A(50), ACC | 0xff000000u, c)); gfx_shadow(kx, y + 6, kw, d, d / 2, 8, BLACK_A(90)); gfx_rrect(kx, y + 4, kw, d, d / 2, WHITE_A(255)); }
+  if (c > 0.05f) gfx_shadow(x, y + 2, w, h, h / 2, 14, col_alpha(ACC | 0xff000000u, 0.34f * c));
+  gfx_rrect(x, y, w, h, h / 2, col_mix(WHITE_A(50), ACC | 0xff000000u, c));
+  gfx_ring(x, y, w, h, h / 2, 1.0f, col_mix(WHITE_A(36), col_alpha(col_mix(ACC2 | 0xff000000u, WHITE_A(255), 0.35f), 0.72f), c));
+  gfx_shadow(kx, y + 6, kw, d, d / 2, 8, BLACK_A(90)); gfx_rrect(kx, y + 4, kw, d, d / 2, WHITE_A(255)); }
 void meta_line_draw(const Item *it, float x, float y, int px, uint32_t color) { MetaParts mp; meta_prep(&mp, it->metaLine, NULL, NULL, px); meta_draw_p(&mp, x, y, color, ALIGN_START); }
 
 float ph_fit_px(const char *t, float px, int weight, float track, float maxW) { maxW *= 0.96f; /* (a little room: the drawn line is a few pixels wider than measured, and was then shortened) */ float w = text_width(t, (int)px, weight, track); if (w <= maxW || w <= 0) return px; float f = px * maxW / w; return f < px * 0.45f ? px * 0.45f : f; } /* (a long title in some languages: smaller, down to 45 %, before ever being cut) */

@@ -417,20 +417,14 @@ static void lglass_old(float x, float y, float w, float h, float r, uint32_t tin
 /* the bar's pills alone: liquid-glass-react's glass (its shadow 0 12 40 at 25 %, then the glass); everything else keeps
    the plain glass below. press: 0..1 (its highlights) */
 static void lglass_p(float x, float y, float w, float h, float r, uint32_t tint, float press) {
-  if (ui_heroui()) {
-    gfx_shadow(x, y + 10, w, h, r, 34, BLACK_A(96));
-    uint32_t top = (tint >> 24) ? col_mix(RGBA(39, 39, 42, 245), tint | 0xff000000u, 0.32f) : RGBA(39, 39, 42, 245);
-    uint32_t bot = (tint >> 24) ? col_mix(RGBA(24, 24, 27, 248), tint | 0xff000000u, 0.22f) : RGBA(24, 24, 27, 248);
-    gfx_rrect_v(x, y, w, h, r, top, bot);
-    if (press > 0.01f) gfx_rrect(x, y, w, h, r, WHITE_A((int)(22 * press)));
-    gfx_rrect_v(x, y, w, h * 0.4f, r, WHITE_A(16), WHITE_A(0));
-    gfx_ring(x, y, w, h, r, 1.2f, RGBA(82, 82, 91, 210));
-    return; }
   if (glassOk == 1 && gmOk && !getenv("SB_OLDGLASS")) { float u0, v0, u1, v1; glass_uv(x, y, w, h, &u0, &v0, &u1, &v1); (void)tint;
     { float n = w * 0.013f + h * 0.007f, tm = (float)app_now() * (1 + 0.13f * n) + 17.0f * n, ph = 2.39f * n; /* (each pill's own pace, from its size: from its place on screen, a row scrolled made its light jump) */ /* a lens drifting along it on its own pace, as the main build's bar */
       float su = 0.5f + 0.42f * (0.55f * sinf(tm * 0.27f + ph) + 0.3f * sinf(tm * 0.43f + 2.0f + 1.7f * ph) + 0.15f * sinf(tm * 0.71f + 4.4f + 2.3f * ph)); gfx_lens_spot(su, 0.9f); }
-    gfx_shadow(x, y + 21, w, h, r, 70, BLACK_A(64)); gfx_liquid_lens(gm[0].tex, gb[0].tex, x, y, w, h, r, fminf(95 * 1.75f, fminf(w, h) * 1.45f), press, /* (bent in measure with its size: a small pill bent as hard as the bar showed the blur's grain) */ u0, v0, u1, v1); return; } /* (bent a little harder than liquid-glass-react's 70) */
-  lglass_old(x, y, w, h, r, tint); }
+    gfx_shadow(x, y + 21, w, h, r, 70, BLACK_A(64)); gfx_liquid_lens(gm[0].tex, gb[0].tex, x, y, w, h, r, fminf(95 * 1.75f, fminf(w, h) * 1.45f), press, /* (bent in measure with its size: a small pill bent as hard as the bar showed the blur's grain) */ u0, v0, u1, v1);
+    if (press > 0.01f) { gfx_rrect(x, y, w, h, r, WHITE_A((int)(24 * press))); gfx_ring(x, y, w, h, r, 1.3f, col_alpha(ACC2 | 0xff000000u, 0.42f * press)); }
+    return; } /* (bent a little harder than liquid-glass-react's 70) */
+  lglass_old(x, y, w, h, r, tint);
+  if (press > 0.01f) { gfx_rrect(x, y, w, h, r, WHITE_A((int)(24 * press))); gfx_ring(x, y, w, h, r, 1.3f, col_alpha(ACC2 | 0xff000000u, 0.42f * press)); } }
 __attribute__((unused)) static void lglass(float x, float y, float w, float h, float r, uint32_t tint) { lglass_p(x, y, w, h, r, tint, 0); }
 /* its "elasticity" (0.15): near the finger (within 200 of its edges) it leans towards it and stretches along that way;
    pressed, 0.96; each eased over 0.2 s */
@@ -439,8 +433,8 @@ static void elastic(Elx *e, float x, float y, float w, float h, int pressed) { f
   if (F.down) { float dx = F.x - cx, dy = F.y - cy, ex = fmaxf(0, fabsf(dx) - w / 2), ey = fmaxf(0, fabsf(dy) - h / 2), ed = sqrtf(ex * ex + ey * ey), zone = 200 * 1.75f;
     if (ed < zone) { float fade = 1 - ed / zone, cd = sqrtf(dx * dx + dy * dy); tx = dx * 0.15f * 0.1f * fade; ty = dy * 0.15f * 0.1f * fade;
       if (cd > 0) { float nx = dx / cd, ny = dy / cd, si = fminf(cd / (300 * 1.75f), 1) * 0.15f * fade; sx = fmaxf(0.8f, 1 + fabsf(nx) * si * 0.3f - fabsf(ny) * si * 0.15f); sy = fmaxf(0.8f, 1 + fabsf(ny) * si * 0.3f - fabsf(nx) * si * 0.15f); } } }
-  if (pressed) { sx = sy = 0.96f; }
-  float k = clampf(phDt / 0.2f * 2.2f, 0, 1); e->tx += (tx - e->tx) * k; e->ty += (ty - e->ty) * k; e->sx += (sx - e->sx) * k; e->sy += (sy - e->sy) * k; if (e->sx == 0) { e->sx = e->sy = 1; } }
+  if (pressed) { sx = sy = 0.945f; }
+  float k = clampf(phDt * 18.0f, 0, 1); e->tx += (tx - e->tx) * k; e->ty += (ty - e->ty) * k; e->sx += (sx - e->sx) * k; e->sy += (sy - e->sy) * k; if (e->sx == 0) { e->sx = e->sy = 1; } }
 static void el_push(const Elx *e, float cx, float cy) { gfx_offset_push(e->tx, e->ty); gfx_scale_push(e->sx ? e->sx : 1, e->sy ? e->sy : 1, cx, cy); }
 static void el_pop(void) { gfx_scale_pop(); gfx_offset_pop(); }
 /* the words and signs on it: the library's text shadow (0 2 12, 40 % black) */
@@ -448,13 +442,6 @@ static void soft_shadow(float x, float y, float w, float h) { gfx_shadow(x, y + 
 static void glass_uv(float x, float y, float w, float h, float *u0, float *v0, float *u1, float *v1) { float ax = x, ay = y, bx = x + w, by = y + h; gfx_to_screen(&ax, &ay); gfx_to_screen(&bx, &by); gfx_mirror_span(&ax, &bx); /* where it really is (a page sliding, a pill leaning): the page under it there */
   *u0 = ax / FULLW; *u1 = bx / FULLW; *v0 = 1 - (ay - glassTop) / glassH; *v1 = 1 - (by - glassTop) / glassH; }
 static void lglass_old(float x, float y, float w, float h, float r, uint32_t tint) {
-  if (ui_heroui()) {
-    uint32_t top = (tint >> 24) ? col_mix(RGBA(27, 27, 31, 244), tint | 0xff000000u, 0.25f) : RGBA(27, 27, 31, 244);
-    uint32_t bot = (tint >> 24) ? col_mix(RGBA(20, 20, 23, 248), tint | 0xff000000u, 0.20f) : RGBA(20, 20, 23, 248);
-    gfx_rrect_v(x, y, w, h, r, top, bot);
-    gfx_rrect_v(x, y, w, h * 0.35f, r, WHITE_A(14), WHITE_A(0));
-    gfx_ring(x, y, w, h, r, 1.2f, RGBA(63, 63, 70, 215));
-    return; }
   if (phGhost && !phGhostGlass) { gfx_rrect(x, y, w, h, r, WHITE_A(10)); gfx_rrect(x, y, w, h, r, tint); gfx_rrect_v(x, y, w, h, r, WHITE_A(28), WHITE_A(4)); gfx_ring(x, y, w, h, r, 1.5f, WHITE_A(46)); return; } /* a page drawn under one being swiped: its glass would read a copy of another page (light blocks); plain, the same look */
   if (glassOk) { float u0, v0, u1, v1; glass_uv(x, y, w, h, &u0, &v0, &u1, &v1);
     gfx_image(glassOk == 2 ? picTex : glassOk == 3 ? gbP[0].tex : glassOk == 4 ? gbS[0].tex : gb[0].tex, x, y, w, h, r, WHITE_A(255), u0, v0, u1, v1); gfx_rrect(x, y, w, h, r, tint); }
@@ -512,9 +499,7 @@ int ph_liquid_pic(float x, float y, float w, float h, float r, float press) {
   float u0 = ax / FULLW, u1 = bx / FULLW, v0 = 1 - ay / SB_H, v1 = 1 - by / SB_H;
   gfx_liquid_lens(pm[0].tex, pm[0].tex, x, y, w, h, r, fminf(60.0f * 1.75f, fminf(w, h) * 0.9f), press, u0, v0, u1, v1); return 1; }
 /* a bubble of the bar's liquid glass anywhere on a page that grabbed its glass (ph_glass_grab) */
-void ph_liquid_bubble(float x, float y, float w, float h, float r, float press) {
-  if (ui_heroui()) { lglass_p(x, y, w, h, r, RGBA(24, 24, 27, 242), press); return; }
-  if (glassOk == 1 && gmOk) { float u0, v0, u1, v1; glass_uv(x, y, w, h, &u0, &v0, &u1, &v1); gfx_shadow(x, y + 18, w, h, r, 50, BLACK_A(80)); gfx_liquid_lens(gm[0].tex, gb[0].tex, x, y, w, h, r, 60 * 1.75f, press, u0, v0, u1, v1); } else { gfx_shadow(x, y + 18, w, h, r, 50, BLACK_A(80)); gfx_rrect(x, y, w, h, r, WHITE_A(40)); gfx_ring(x, y, w, h, r, 1.5f, WHITE_A(90)); } }
+void ph_liquid_bubble(float x, float y, float w, float h, float r, float press) { if (glassOk == 1 && gmOk) { float u0, v0, u1, v1; glass_uv(x, y, w, h, &u0, &v0, &u1, &v1); gfx_shadow(x, y + 18, w, h, r, 50, BLACK_A(80)); gfx_liquid_lens(gm[0].tex, gb[0].tex, x, y, w, h, r, 60 * 1.75f, press, u0, v0, u1, v1); } else { gfx_shadow(x, y + 18, w, h, r, 50, BLACK_A(80)); gfx_rrect(x, y, w, h, r, WHITE_A(40)); gfx_ring(x, y, w, h, r, 1.5f, WHITE_A(90)); } }
 
 void ph_glass(float x, float y, float w, float h, float r, uint32_t tint) { lglass_old(x, y, w, h, r, tint); } /* (pages' glass: the plain one) */
 void ph_glass_grab(void) { glass_grab(0); }

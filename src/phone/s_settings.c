@@ -982,13 +982,13 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       break;
     case P_DISPLAY: title = T("Display"); {
       static const Opt MO[] = { { "full", "Full" }, { "calm", "Calm" }, { "fast", "Fast" }, { "off", "Off" } };
-      static const Opt GL[] = { { "glass", "Liquid glass" }, { "heroui", "HeroUI" }, { "solid", "Solid panes" } };
+      static const Opt GL[] = { { "glass", "Liquid glass" }, { "solid", "Solid panes" } };
       static const Opt UIS[] = { { "85", "Compact (85%)" }, { "100", "Comfortable (100%)" }, { "110", "Large (110%)" }, { "120", "Extra large (120%)" } };
       static const Opt UIT[] = { { "90", "Small (90%)" }, { "100", "Comfortable (100%)" }, { "110", "Large (110%)" }, { "120", "Extra large (120%)" } };
       y += head(y, T("Motion")); grp(y, 1);
       ch_row(y, T("Animations"), T("Full, a calmer pace, faster, or off"), "uiMotion", MO, N(MO), "full"); y = grp_end();
       y += head(y, T("Look")); grp(y, 3);
-      ch_row(y, T("UI style"), T("Liquid glass, HeroUI (zinc surfaces & glowing accents), or solid panes"), "uiGlass", GL, N(GL), "glass"); y += RH;
+      ch_row(y, T("Glass"), T("Solid panes are clearer and easier on older phones"), "uiGlass", GL, N(GL), "glass"); y += RH;
       ch_row(y, T("UI scale"), NULL, "uiScale", UIS, N(UIS), "100"); y += RH;
       ch_row(y, T("Text size"), NULL, "uiTextSize", UIT, N(UIT), "100"); y = grp_end();
       break; }
