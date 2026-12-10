@@ -1,15 +1,20 @@
 {
-  "version": "1.2.18",
+  "version": "1.2.19",
   "items": [
     {
-      "icon": "st_play",
-      "title": "Smart Stream Filters & Sort",
-      "text": "Filter streams in one tap by 4K, 1080p, Instant/Cached, or your preferred audio language — and sort by Quality or Smallest size."
+      "icon": "st_addon",
+      "title": "HTTP/2, ETag Cache & Addon Health Monitor",
+      "text": "Faster parallel requests via HTTP/2 and 304 ETag caching, live addon latency & status in Settings, plus an automatic 5-minute circuit breaker for failing addons."
     },
     {
-      "icon": "ph_search",
-      "title": "Recent Searches & Type Filter",
-      "text": "Search now remembers your recent queries per profile with one-tap clear, plus instant All / Movies / Series filtering."
+      "icon": "st_sync",
+      "title": "Cloud Sync v2.5 & Per-Show Smart Memory",
+      "text": "Automatic restore points (last 3 snapshots), optional atomic Cloudflare Durable Object backend, and per-show speed/aspect/audio/subtitle memory synced across devices."
+    },
+    {
+      "icon": "st_play",
+      "title": "Quick Season Management, Sleep Timer & Watch Stats",
+      "text": "Mark whole seasons watched in 1 tap, jump to next unwatched episode, improved End-of-episode sleep timer, and accurate Movies/Episodes/Hours watch statistics."
     },
     "And much more."
   ],

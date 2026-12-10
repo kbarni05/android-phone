@@ -252,6 +252,21 @@ static void reviews_act(int a, int b) { (void)a; (void)b; char u[160]; snprintf(
 static void season_pick(int i) { if (i >= 0 && i < D.ns) D.cur = i; }
 static float seasonK = 1; /* the episodes of a season just picked coming in */
 static void season_tap(int i, int b) { (void)b; season_pick(i); }
+static void season_toggle_act(int a, int b) {
+  (void)a; (void)b;
+  if (!D.ns || !D.meta) return;
+  Season *se = &D.seasons[D.cur < D.ns ? D.cur : 0];
+  const cJSON *vids = js_arr(D.meta, "videos"); if (!vids) return;
+  int w = 0, tot = 0; lib_season_watched(D.it.id, vids, se->sn, &w, &tot);
+  if (!tot) return;
+  int on = w < tot;
+  lib_set_season_watched(&D.it, vids, se->sn, on);
+  { int *wm = watched_map(); if (wm) { free(D.watched); D.watched = wm; } }
+  app_refresh_boards(); pplat_haptic_k(HK_POP, 0.8f);
+  toast(T(on ? "Season marked as watched" : "Season marked as unwatched"), 2000, NULL);
+}
+static void ep_act(int k, int b);
+static void next_unwatched_act(int k, int b) { (void)b; ep_act(k, 0); }
 /* spoilers (as the TV's title page): an episode not watched yet is hidden, its still soft, its words too if asked; the
    series' place and the next to watch stay clear; a tap on a hidden one shows it first (the TV's OK) */
 static int ep_unaired(int k) { static char today[11]; static double tAt = -99; if (app_now() - tAt > 60) { tAt = app_now(); time_t t0 = time(NULL); struct tm tm_; localtime_r(&t0, &tm_); strftime(today, sizeof today, "%Y-%m-%d", &tm_); } return D.eps[k].date[0] && strcmp(D.eps[k].date, today) > 0; }
@@ -385,6 +400,32 @@ static void draw(void) { ph_fly_ready(&D.it);
       x = x0; for (int i = 0; i < n; i++) { float c = clampf(1 - fabsf((x - x0) - pX.v) / ws[i], 0, 1); text_draw(nm[i], x + ws[i] / 2, y + h / 2 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 700, col_mix(WHITE_A(220), RGB(14, 12, 20), c), 0, 0, ALIGN_CENTER); x += ws[i] + gap; }
       y += h + 22; }
     Season *se = &D.seasons[D.cur < D.ns ? D.cur : 0];
+    /* quick season progress bar: Mark season watched/unwatched + Next unwatched jump */
+    if (D.meta && se->n > 0) {
+      int sw2 = 0, st2 = 0, nextK = -1;
+      lib_season_watched(D.it.id, js_arr(D.meta, "videos"), se->sn, &sw2, &st2);
+      if (D.watched) for (int k = se->first; k < se->first + se->n; k++) if (!D.watched[k]) { nextK = k; break; }
+      if (st2 > 0) {
+        int allW = sw2 >= st2; char slb[96];
+        snprintf(slb, sizeof slb, "%d/%d  \xc2\xb7  %s", sw2, st2, T(allW ? "Season watched" : "Mark season watched"));
+        float bh = 52, bw = text_width(slb, F_TINY + 1, 700, 0) + 64;
+        gfx_rrect(PAD, y, bw, bh, bh / 2, allW ? col_alpha(ACC, 0.34f) : WHITE_A(14));
+        gfx_ring(PAD, y, bw, bh, bh / 2, 1, allW ? col_alpha(ACC2, 0.75f) : WHITE_A(28));
+        icon_draw(allW ? "ph_check" : "eye", PAD + 18, y + bh / 2 - 13, 26, allW ? ACC2 : WHITE_A(215));
+        text_draw(slb, PAD + 50, y + bh / 2 - text_line_height(F_TINY + 1) / 2.0f, F_TINY + 1, 700, allW ? TXT : WHITE_A(225), 0, 0, ALIGN_LEFT);
+        hit_act(PAD, y, bw, bh, season_toggle_act, 0, 0);
+        if (nextK >= 0 && sw2 > 0) {
+          char nlb[48]; snprintf(nlb, sizeof nlb, "%s E%d", T("Next"), D.eps[nextK].ep);
+          float nw2 = text_width(nlb, F_TINY + 1, 700, 0) + 38, nx2 = SB_W - PAD - nw2;
+          if (nx2 > PAD + bw + 12) {
+            gfx_rrect(nx2, y, nw2, bh, bh / 2, col_alpha(ACC, 0.85f));
+            text_draw(nlb, nx2 + nw2 / 2, y + bh / 2 - text_line_height(F_TINY + 1) / 2.0f, F_TINY + 1, 700, ACC_FG, 0, 0, ALIGN_CENTER);
+            hit_act(nx2, y, nw2, bh, next_unwatched_act, nextK, 0);
+          }
+        }
+        y += bh + 20;
+      }
+    }
     gfx_opacity_push(0.2f + 0.8f * seasonK); gfx_offset_push(70 * (1 - seasonK), 0); /* the season's episodes slide in */
     for (int k = se->first; k < se->first + se->n; k++) { Ep *e = &D.eps[k]; float tw = 236, th = 133, rh = th + 16;
       if (y + rh > 0 && y < SB_H) { { float pk = press_k(0, y - 8, SB_W, rh); if (pk > 0) gfx_rect(0, y - 8, SB_W, rh, WHITE_A((int)(16 * pk))); }

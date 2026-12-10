@@ -1178,6 +1178,7 @@ static void on_streams(int st, const unsigned char *b, size_t n, void *ud) {
     int ok2 = st >= 200 && st < 300;
     if (!ok2 || !j) { if (st > 0 && !ok2) fprintf(stderr, "[addon] streams from %s: HTTP error %d (%u ms)\n", p->name, st, ms); else fprintf(stderr, "[addon] streams from %s: %s (%u ms)\n", p->name, ok2 ? "not JSON" : "no answer", ms); }
     else { const cJSON *a = js_arr(j, "streams"); fprintf(stderr, "[addon] streams from %s: %d (%u ms)\n", p->name, a ? cJSON_GetArraySize(a) : 0, ms); if (r->keep && a) kept_put(r->vid, p->idx, a); } /* (every answer, an empty one too: which addon gave what, how fast) */ /* (the code says why: refused, not found, the server's own failure) */
+    sb_addon_health_record(p->name, ok2 && j != NULL, (int)ms, st);
     if (j) sc_put(p->url, js_arr(j, "streams")); streams_answer(p, js_arr(j, "streams")); net_json_free(j); }
   stream_part_done(p);
 }
@@ -1212,6 +1213,7 @@ static unsigned streams_req(const char *type, const char *vid, int only, StreamP
     net_file("", on_own_streams, p); return r->tok; } /* (a file that is not there: answered on the next frame, never inside this call) */
   int idx = 0; const cJSON *ad;
   if (a) cJSON_ArrayForEach(ad, a) { if (!addon_serves(ad, "stream", type, vid)) continue; if (only >= 0 && idx != only) { idx++; continue; }
+    if (only < 0 && sb_addon_health_paused(addon_name(ad))) { fprintf(stderr, "[addon] circuit open for %s, skipping\n", addon_name(ad)); idx++; continue; }
     StreamPart *p = calloc(1, sizeof *p); p->req = r; p->idx = idx++; p->at = SDL_GetTicks(); copy_str(p->name, sizeof p->name, addon_name(ad));
     char base[SB_ADDON_BASE], url[SB_ADDON_REQ], aq[SB_ADDON_Q]; addon_base(ad, base, sizeof base); addon_query(ad, aq, sizeof aq); addon_url(url, sizeof url, base, "stream", type, vid, NULL); addon_q_add(url, sizeof url, aq);
     r->pending++; if (!r->keep && kept_get(vid, p->idx)) { net_file("", on_kept_streams, p); continue; } /* (just asked by the check: its answer, on the next frame) */
@@ -1290,3 +1292,117 @@ void sb_suggest(const char *q, void (*cb)(ItemList *, char[6][128], int, void *)
 /* (the phone's) how many addons are on; a streams request let go (its results are dropped by their owner's token) */
 int sb_addon_on_count(void) { cJSON *a = sb_addons(); const cJSON *ad; int n = 0; if (a) cJSON_ArrayForEach(ad, a) if (sb_addon_on(ad)) n++; return n; }
 void sb_streams_cancel(unsigned tok) { (void)tok; }
+
+/* ---- addon health monitor & automatic circuit breaker (5-minute pause after 3 consecutive failures) ---- */
+#define AH_MAX 48
+static struct { char name[96]; int avgMs, fails, lastStatus; double pausedUntil; int seen; } AH[AH_MAX];
+static int ah_slot(const char *name, int create) {
+  if (!name || !*name) return -1;
+  for (int i = 0; i < AH_MAX; i++) if (AH[i].seen && !strcmp(AH[i].name, name)) return i;
+  if (!create) return -1;
+  for (int i = 0; i < AH_MAX; i++) if (!AH[i].seen) { AH[i].seen = 1; copy_str(AH[i].name, sizeof AH[i].name, name); return i; }
+  return 0;
+}
+void sb_addon_health_record(const char *name, int ok, int ms, int httpStatus) {
+  int i = ah_slot(name, 1); if (i < 0) return;
+  AH[i].lastStatus = httpStatus;
+  if (ok) {
+    AH[i].fails = 0; AH[i].pausedUntil = 0;
+    if (ms > 0) AH[i].avgMs = AH[i].avgMs ? (AH[i].avgMs * 3 + ms) / 4 : ms;
+  } else {
+    AH[i].fails++;
+    if (AH[i].fails >= 3) AH[i].pausedUntil = (double)time(NULL) + 300.0;
+  }
+}
+int sb_addon_health_paused(const char *name) {
+  int i = ah_slot(name, 0); if (i < 0) return 0;
+  if (AH[i].pausedUntil <= 0) return 0;
+  double now = (double)time(NULL);
+  if (now >= AH[i].pausedUntil) { AH[i].pausedUntil = 0; AH[i].fails = 0; return 0; }
+  return 1;
+}
+int sb_addon_health_get(const char *name, AddonHealth *out) {
+  int i = ah_slot(name, 0); if (i < 0) return 0;
+  if (out) {
+    double rem = AH[i].pausedUntil > 0 ? AH[i].pausedUntil - (double)time(NULL) : 0;
+    if (rem <= 0) { rem = 0; if (AH[i].pausedUntil > 0) { AH[i].pausedUntil = 0; AH[i].fails = 0; } }
+    out->avgMs = AH[i].avgMs; out->fails = AH[i].fails; out->lastStatus = AH[i].lastStatus; out->pausedSec = (int)rem;
+  }
+  return 1;
+}
+void sb_addon_health_reset(void) { memset(AH, 0, sizeof AH); }
+
+/* ---- quick season management ---- */
+void lib_season_watched(const char *id, const cJSON *videos, int season, int *outWatched, int *outTotal) {
+  int w = 0, tot = 0;
+  cJSON *l = id ? lib_get(id) : NULL;
+  const cJSON *v;
+  if (videos) cJSON_ArrayForEach(v, videos) {
+    int s = (int)js_num(v, "season", -1);
+    if (s != season) continue;
+    const char *vid = js_str(v, "id", ""); if (!*vid) continue;
+    tot++;
+    if (l && ep_flag(l, videos, vid)) w++;
+  }
+  if (outWatched) *outWatched = w;
+  if (outTotal) *outTotal = tot;
+}
+void lib_set_season_watched(const Item *show, const cJSON *videos, int season, int on) {
+  if (!show || !show->id[0] || !videos) return;
+  cJSON *l = lib_get(show->id);
+  const cJSON *v;
+  cJSON_ArrayForEach(v, videos) {
+    if ((int)js_num(v, "season", -1) != season) continue;
+    const char *vid = js_str(v, "id", ""); if (!*vid) continue;
+    int cur = l ? ep_flag(l, videos, vid) : 0;
+    if (cur == (on ? 1 : 0)) continue;
+    Item ep = *show; ep.ep = 1; copy_str(ep.videoId, sizeof ep.videoId, vid);
+    lib_set_watched(&ep, videos, on ? 1 : 0);
+    l = lib_get(show->id);
+  }
+}
+
+/* ---- profile watch statistics ---- */
+void sb_watch_stats(WatchStats *out) {
+  if (!out) return;
+  memset(out, 0, sizeof *out);
+  cJSON *lib = store_node("lib");
+  if (!cJSON_IsObject(lib)) return;
+  const cJSON *it;
+  double totalMs = 0;
+  cJSON_ArrayForEach(it, lib) {
+    if (!cJSON_IsObject(it)) continue;
+    if (!js_bool(it, "removed", 0)) out->libTotal++;
+    const char *ty = js_str(it, "type", "");
+    const cJSON *st = js_obj(it, "state"); if (!st) continue;
+    double ov = js_num(st, "overallTimeWatched", 0);
+    double tw = js_num(st, "timeWatched", 0);
+    double bestMs = ov > tw ? ov : tw;
+    if (!strcmp(ty, "movie")) {
+      if (lib_movie_watched(it)) { out->movies++; totalMs += bestMs > 600000 ? bestMs : 110.0 * 60000.0; }
+      else if (bestMs > 60000) totalMs += bestMs;
+    } else if (!strcmp(ty, "series")) {
+      int eps = 0;
+      const char *wstr = js_str(st, "watched", "");
+      if (wstr && *wstr) {
+        const char *c1 = strchr(wstr, ':');
+        if (c1) {
+          int nbits = atoi(c1 + 1);
+          if (nbits > 0 && nbits < 5000) {
+            eps = (int)js_num(st, "timesWatched", 0);
+            if (eps < 1) eps = 1;
+          }
+        }
+      }
+      if (bestMs > 600000) {
+        int est = (int)(bestMs / (42.0 * 60000.0) + 0.5);
+        if (est > eps) eps = est;
+        totalMs += bestMs;
+      } else if (eps > 0) {
+        totalMs += eps * 42.0 * 60000.0;
+      }
+      out->episodes += eps;
+    }
+  }
+  out->totalMin = (int)(totalMs / 60000.0 + 0.5);
+}

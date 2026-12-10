@@ -737,6 +737,9 @@ static void sync_guide_open(int a, int b) {
   (void)a; (void)b; pplat_haptic_k(HK_TICK, 0.6f);
   if (!pplat_open_url("https://kbarni05.github.io/webos/sync.html")) toast("https://kbarni05.github.io/webos/sync.html", 3000, NULL);
 }
+static void snap_save_act(int a, int b) { (void)a; (void)b; setsync_save_snapshot(); store_flush(); pplat_haptic_k(HK_PICK, 0.7f); toast(T("Restore point saved"), 2000, NULL); }
+static void snap_rest_act(int a, int b) { (void)a; (void)b; int n = setsync_restore_snapshot(0); pplat_haptic_k(HK_POP, 0.8f); toast(n ? T("Snapshot restored") : T("Settings already match snapshot"), 2200, NULL); }
+static void ah_reset_act(int a, int b) { (void)a; (void)b; sb_addon_health_reset(); pplat_haptic_k(HK_TICK, 0.6f); toast(T("Addon health reset"), 2000, NULL); }
 static float sync_page(float y) {
   int cfg = setsync_configured();
   char stLine[180]; setsync_status(stLine, sizeof stLine);
@@ -787,6 +790,18 @@ static float sync_page(float y) {
     act_row(y, "ph_down", TINT_BLUE, T("Restore settings from cloud"), NULL, sync_pull_act, 0); y += RH;
     act_row(y, "st_new", TINT_ORANGE, T("Upload settings to cloud"), NULL, sync_push_act, 0); y += RH;
     act_row(y, "st_out", TINT_RED, T("Clear cloud sync"), NULL, sync_clear_act, 0); y = grp_end();
+  }
+  /* Local restore points (last 3 automatic & manual snapshots) */
+  {
+    int sn = setsync_snapshot_count();
+    y += head(y, T("Local backup"));
+    grp(y, sn > 0 ? 2 : 1);
+    act_row(y, "ph_plus", TINT_TEAL, T("Save restore point"), T("Keep a local snapshot of your current settings (last 3 kept)"), snap_save_act, 0); y += RH;
+    if (sn > 0) {
+      char sl[96]; setsync_snapshot_label(0, sl, sizeof sl);
+      rowSubOk = 1; act_row(y, "st_update", TINT_PURPLE, T("Restore previous snapshot"), sl, snap_rest_act, 0); y += RH;
+    }
+    y = grp_end();
   }
   return y + 24;
 }
@@ -987,10 +1002,18 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         else { act_row(y, NULL, 0, T("Titles and descriptions"), T("Only in English. Add a free TMDB key in Settings on the TV"), NULL, 0); y += RH; } }
       if (keyRow) y = gTop + gH + 30; break; }
     case P_ADDONS: { title = T("Addons"); cJSON *list = sb_addons(); int n = cJSON_GetArraySize(list), i = 0; const cJSON *ad;
-      grp(y, 2); act_row(y, "st_add", TINT_GREEN, T("Add an addon"), T("From its link"), add_act, 0); y += RH; act_row(y, "st_addon", TINT_PINK, S.syncing ? T("Syncing…") : T("Sync addons now"), T("Fetch your addon list from your account"), sync_act, 0); y = grp_end();
+      grp(y, 3); act_row(y, "st_add", TINT_GREEN, T("Add an addon"), T("From its link"), add_act, 0); y += RH; act_row(y, "st_addon", TINT_PINK, S.syncing ? T("Syncing…") : T("Sync addons now"), T("Fetch your addon list from your account"), sync_act, 0); y += RH;
+      act_row(y, "st_update", TINT_TEAL, T("Reset addon health"), T("Clear paused status and retry slow or failing addons immediately"), ah_reset_act, 0); y = grp_end();
       if (n) { grp(y, n); cJSON_ArrayForEach(ad, list) { const cJSON *mf = js_obj(ad, "manifest"); const char *nm = js_str(mf, "name", js_str(ad, "transportUrl", "?")); char ds[300]; snprintf(ds, sizeof ds, "%s", js_str(mf, "description", ""));
           if (js_bool(js_obj(mf, "behaviorHints"), "adult", 0)) { size_t L = strlen(ds); snprintf(ds + L, sizeof ds - L, "%s%s", L ? "   " : "", T("Adult content")); } /* the manifest's own warning */
-          rres = 150; row_base(y, NULL, 0, nm, ds, RH); if (!sb_addon_on(ad)) text_draw(T("Off"), gx + gw - 26 - 32 - 14, y + RH / 2 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 700, TXT3, 0, 0, ALIGN_END); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100)); hit_act(gx, y, gw, RH, addon_open, i, 0); y += RH; i++; } /* a tap: its own sheet */ y = grp_end(); }
+          char hb[48] = ""; uint32_t hc = TXT3;
+          if (!sb_addon_on(ad)) { snprintf(hb, sizeof hb, "%s", T("Off")); }
+          else { AddonHealth ah; if (sb_addon_health_get(nm, &ah)) {
+            if (ah.pausedSec > 0) { snprintf(hb, sizeof hb, "%s (%dm)", T("Paused"), (ah.pausedSec + 59) / 60); hc = RGB(0xff, 0x9f, 0x0a); }
+            else if (ah.fails > 0) { snprintf(hb, sizeof hb, "%s (%d)", T("Errors"), ah.fails); hc = RGB(0xff, 0x6b, 0x6b); }
+            else if (ah.avgMs > 0) { snprintf(hb, sizeof hb, "%d ms", ah.avgMs); hc = ah.avgMs > 2500 ? RGB(0xff, 0x9f, 0x0a) : RGB(0x34, 0xc7, 0x59); }
+          } }
+          rres = hb[0] ? 180 : 120; row_base(y, NULL, 0, nm, ds, RH); if (hb[0]) text_draw(hb, gx + gw - 26 - 32 - 14, y + RH / 2 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 700, hc, 0, 0, ALIGN_END); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100)); hit_act(gx, y, gw, RH, addon_open, i, 0); y += RH; i++; } /* a tap: its own sheet */ y = grp_end(); }
       else text_draw_wrapped(T("No addons. Sign in, or add them from the Stremio site on this phone."), PAD, y + 20, SB_W - 2 * PAD, 3, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
       break; }
     case P_ABOUT: { title = T("About"); const char *av = update_avail(); int st = update_state();
@@ -1001,9 +1024,8 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       if (av) { act_row(y, "st_update", TINT_GREEN, st == UPD_INSTALLING ? T1("Installing version {v}…", "v", av) : T1("Install version {v}", "v", av), update_msg()[0] ? update_msg() : T("Downloads, checks and installs it; the app opens again by itself"), install_act, 0); y += RH; }
       act_row(y, "st_update", TINT_BLUE, T("Check for updates"), st == UPD_CHECKING ? T("Checking for updates…") : st == UPD_ERROR ? T("Could not check for updates") : av ? T1("Version {v} is available", "v", av) : st == UPD_NONE ? T("You have the latest version") : "", check_act, 0); y += RH;
       act_row(y, "st_new", TINT_PURPLE, T("What\xe2\x80\x99s new"), T1("Version {v}", "v", update_current()), news_act, 0); y += RH;
-      { int mov = 0, ser = 0; double hrs = 0; cJSON *lib = store_node("lib"); const cJSON *it;
-        if (cJSON_IsObject(lib)) cJSON_ArrayForEach(it, lib) { if (js_bool(it, "removed", 0)) continue; const char *ty = js_str(it, "type", ""); if (!strcmp(ty, "movie")) mov++; else if (!strcmp(ty, "series")) ser++; const cJSON *st2 = js_obj(it, "state"); double ow = js_num(st2, "overallTimeWatched", 0); if (ow <= 0) ow = js_num(st2, "timeWatched", 0); if (ow > 0) hrs += ow / 3600000.0; }
-        static char wsDs[160]; snprintf(wsDs, sizeof wsDs, "%d %s  \xc2\xb7  %d %s  \xc2\xb7  %.0f h", mov, T("Movies"), ser, T("Series"), hrs);
+      { WatchStats wst; sb_watch_stats(&wst);
+        static char wsDs[180]; snprintf(wsDs, sizeof wsDs, "%d %s  \xc2\xb7  %d %s  \xc2\xb7  %d h", wst.movies, T("Movies"), wst.episodes, T("Episodes"), (wst.totalMin + 30) / 60);
         rowSubOk = 1; act_row(y, "st_about", TINT_TEAL, T("Watch stats"), wsDs, NULL, 0); y += RH; }
       act_row(y, "st_logs", TINT_GREY, T("Share logs"), S.code[0] ? T1("Code {c}: give it with what happened", "c", S.code) : T("Share the code and describe the issue"), logs_act, 0); if (cr) { y += RH; sw_row(y, T("Send crash and device reports"), NULL, "crashReports", 1); } y = grp_end(); /* (one switch, on unless switched off: crash reports and the device reports, the owner, 2026-12-01) */ /* (a build that can send them: only after a crash, sealed, kept 30 days) */
       { /* the fine print, in short points: what it is, what it is not, TMDB's credit (their logo and their words) */
