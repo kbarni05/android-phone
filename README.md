@@ -6,76 +6,93 @@
   <img src="docs/platform-android-phone.svg" height="72" alt="Android" align="middle">
 </p>
 
-<h1 align="center">Stremio Origin for Android phones and tablets</h1>
+<h1 align="center">Stremio Origin for Android Phones & Tablets (Enhanced Fork)</h1>
 
-<p align="center">A native app for Stremio addons, written in C.</p>
+<p align="center">A native app for Stremio addons, written in C — extended with end-to-end encrypted cloud sync, smart stream filters, Parents Guide 2.0, Profiles 2.0, HTTP/2 + ETag caching, and a redesigned Settings experience.</p>
+
+<p align="center">
+  <a href="https://github.com/kbarni05/android-phone/releases/latest"><strong>Latest Release (v1.2.19)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://kbarni05.github.io/webos/sync.html"><strong>Cloud Sync Setup Wizard</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/kbarni05/webos"><strong>LG webOS Companion Fork</strong></a>
+</p>
 
 <p align="center"><em>Stremio™ is a trademark of its owner. Stremio Origin is independent and unofficial, and is not affiliated with, endorsed by or sponsored by Stremio. Android is a trademark of its owner; its logo only shows which platform this is for.</em></p>
 
 <p align="center">You bring your own Stremio account and your own addons. The app ships empty and plays only the stream links your addons return.</p>
 
-## Features
-- Seek previews: a picture of the film on the seek bar, for debrid, direct and torrent links
-- Trakt: link with a code, scrobbling, rows on Home, watched marks and Continue Watching from Trakt
-- Home, Discover, Library and Search, with the addons from your Stremio account
-- Profiles: up to five people per account, with faces and an optional lock. They follow your Stremio account, and addons can be on or off per profile
-- Taste: Love, Like or Not for me, and a For you row on Home
-- Arrange rows on Home, and Search plays a pasted link or magnet
-- Film collections in order, in the Library too, and the next film after the credits
-- Live TV and sports from your addons, with All channels, Favorites, Recent and a preview as you browse
-- The best stream picked in one press, and a sources tray with a tab for each addon
-- Styled subtitles as the film made them, with fonts (Arabic too), size, colour, position, brightness and sync
-- Forced-only subtitles; each show remembers its subtitles and audio, original language by default
-- Skip intro and recap, and at the credits a choice of watching them or starting the next episode
-- Auto-play next episode, and playback speed from 0.5× to 2×
-- Spoilers blurred for episodes you haven't watched, and upcoming episodes on Home
-- A viewer notice as a film starts: an age and its reasons, from IMDb's Parents Guide
-- A row for every catalog, with artwork, logos, trailers, people, reviews and ratings
-- Titles and descriptions in your language
-- Library, watched state and Continue Watching synced with your Stremio account
-- Accent colour, taken from the artwork or the logo
-- Downloads to watch offline: torrents and direct links, a whole season or collection at once, kept in the app, a folder or on an SD card
-- Watch a download while it is still downloading, torrent or direct link
-- Cast to a TV running Stremio Origin: the TV plays and the phone is the full remote, with play, pause and seek, subtitles and audio tracks, and subtitle styling and sync
-- Casting a downloaded film brings its seek previews to the TV, and a profile switch on the phone switches the TV too
-- Subtitle sizes up to 300%, a format tag on every track (ASS, PGS, VobSub), picture subtitles drawn by the app, and real country flags
-- Torrents through a bundled engine, for playing and for downloads
-- Picture in picture when you leave the app (Android 8.0 and later), with its subtitles
-- DTS and TrueHD sound decoded in the app, and HDR10 where your phone supports it; Dolby Vision files play as their HDR10 or SDR layer
-- Pinch to zoom, and a wider layout on tablets
-- Play in the built-in player or send a stream to an external player
-- 28 languages, Arabic included (right to left); updates and Share logs from the app
+---
 
 ## Install
-Download the APK from [Releases](https://github.com/stremio-origin/android-phone/releases) and open it. Allow installs from unknown apps when Android asks. Use `arm64-v8a` for nearly every phone from 2017 on and `armeabi-v7a` for older 32-bit ones.
+
+Android **7.0 or later** (`arm64-v8a`).
+
+- Download the latest `.apk` from [Releases](https://github.com/kbarni05/android-phone/releases) and open it on your phone.
+- All releases from this fork are signed with the same key (`CN=Stremio Origin Fork`), so newer versions install cleanly over previous fork builds without losing settings or downloads.
+
+---
+
+## Highlights & Enhancements in This Fork (`v1.2.19`)
+
+### Redesigned Settings & Display
+- **4-group intuitive Settings menu:** Organized into **Watch**, **Customize**, **Sync & Account**, and **Support** with live right-aligned value summaries on the main list and clear section headers inside every page.
+- **1-tap top-level pages & live previews:** Direct access to **Subtitles** (live preview with outline width, drop shadow & alignment), **Audio**, **Night & Comfort** (live OLED dimmer + warm-amber movie preview card), **Parents Guide**, **Display**, and **Content & Network**.
+- **Display & Motion controls:** Global **Animation pace** (`Full` / `Calm` / `Fast` / `Off`), **Glass style** (`Liquid Glass` vs `Solid Panels`), plus UI scale & text size controls.
+
+### End-to-End Encrypted Cloud Sync (`v2.5`)
+- **Zero-knowledge AES-256-GCM encryption:** Settings and per-show smart memory are encrypted on-device with a key derived from your Sync Code via **HKDF-SHA256** — the sync backend only ever sees opaque ciphertext, revision numbers, and timestamps.
+- **Three cloud backends:** **Google Drive** (free Apps Script Web App with `LockService`), **GitHub Secret Gist**, or **Cloudflare Workers** (KV or optional strongly-consistent atomic **`VaultDO` Durable Object** with server-side encrypted history).
+- **1-tap QR pairing & Restore Points:** Pair Android Phone ↔ LG webOS TV via QR code or clipboard link (`https://kbarni05.github.io/webos/sync.html`), with automatic & manual **Restore Points** (last 3 snapshots kept locally for instant rollback).
+- **Revision CAS conflict protection:** Concurrent writes trigger automatic field-level LWW merge and retry; encrypted v2 vaults refuse plaintext downgrades.
+
+### Smart Streams, Subtitles & Playback
+- **Smart Stream Filters & Sort:** One-tap dynamic filter tabs for **Preferred Audio** (e.g. `HUN`), **4K**, **1080p**, and **Instant / Cached** streams, plus a top-left **Sort** toggle (`Default` / `Quality` / `Smallest`) for picking lightweight streams on mobile data.
+- **Preferred-language stream boost:** Automatically highlights and promotes streams matching your preferred audio language.
+- **Per-show smart memory (synced):** Remembers audio track, subtitle language, playback speed, and aspect ratio per series across episodes and synced devices.
+- **Mobile Player QoL:** **2× hold-to-speed-boost** gesture, configurable **subtitle delay step** (`0.1s`–`1.0s`), **HI/SDH cleaning**, **outline width & drop shadow** (external + embedded MKV), **RTL-aware alignment**, OLED dimmer + **Warm / Candle** night filter, and fixed **End of episode** sleep timer.
+- **X-Ray & Parents Guide 2.0:** Cast & crew with **Cinemeta fallback** (works even without a TMDB key), plus a dedicated **Parents** tab in X-Ray with 5 standardized categories, 0–10 intensity meters, vote agreement percentages, spoiler controls, and customizable startup alerts.
+
+### Profiles, Search & Series Management
+- **Profiles 2.0:** **Kids profiles** (automatically hides adult catalogs & addons with a `KIDS` badge), profile **reordering** synced across devices, and a fully tappable profile editor.
+- **Quick Season Management:** One-tap **Mark season watched / unwatched** with live progress (`x/y`) and a **Next E#** unwatched jump button right under the season pills.
+- **Search History & Type Filter:** Per-profile recent searches with one-tap clear, plus instant **All / Movies / Series** filtering without re-querying addons.
+- **Watch Statistics:** Per-profile summary of watched Movies, Episodes, and estimated Watch Hours under *Settings → About*.
+
+### Networking & Reliability
+- **HTTP/2 + ETag (`304 Not Modified`) cache:** Enabled `CURL_HTTP_VERSION_2TLS` and a 48-entry LRU conditional GET cache for faster loads and lower mobile data usage.
+- **Addon Health Monitor & Circuit Breaker:** Tracks rolling latency and errors per addon, automatically pauses failing addons for 5 minutes after 3 consecutive failures, and shows live status (`ms` / `Paused`) in *Settings → Addons* with a 1-tap reset.
+- **Resilient HTTP layer:** Automatic retry with exponential backoff + `Retry-After` on transient GET failures, 16 MB response cap, and OOM-safe buffer growth.
+
+---
+
+## Core Features (Upstream Base)
+- Seek previews on the seek bar for debrid, direct and torrent links
+- Offline downloads (torrents and direct links, whole seasons or collections, watch while downloading, SD card / custom folder support)
+- Cast to a TV running Stremio Origin with full remote control (seek, tracks, subtitle styling & sync, profile sync)
+- Picture-in-Picture (Android 8.0+) with subtitles, pinch-to-zoom, tablet layout, external player support
+- Trakt integration: scrobbling, Home rows, watched marks and Continue Watching
+- Home, Discover, Library, Live TV/Sports and Search with your Stremio account's addons
+- DTS & TrueHD decoding in-app, HDR10 support, ASS/PGS/VobSub/DVB subtitles up to 300%
+- 28+ languages including Hungarian and RTL Arabic
 
 ## Compatibility
-Android 7.0 or later. Developed and tested on Android 14. [More](docs/compatibility.md).
+Android 7.0 or later (`arm64-v8a`). [More](docs/compatibility.md).
 
 ## Privacy
-- Sign-in goes directly to Stremio. Your account stays on the phone.
-- A short, scrubbed device report goes out once a day, and crash reports when the app crashes, so problems can be fixed per device. One switch turns them off: Settings > About. Never titles, links or accounts. [More](https://stremioorigin.com/privacy/)
-- Share logs are sent only when you press Share logs.
-- Casting talks only to TVs on your own network.
+- Sign-in goes directly to Stremio; your credentials stay on the phone.
+- Cloud Sync is optional, end-to-end encrypted (AES-256-GCM), and never syncs your Stremio `authKey`, passwords, or Trakt OAuth tokens.
+- Casting communicates only with TVs on your local network.
+- Device/crash reports can be toggled off in *Settings → About*.
 
-## Trakt
-Trakt is optional. You link it with a code and the sign-in stays on the phone. While it is linked, what you watch is added to your Trakt history. The app also reads your Trakt name and stats, history, watchlist, recommendations, watched marks and paused positions, only to show them in the app. Unlink any time: Settings > Trakt > Disconnect Trakt.
-
-Stremio Origin uses Trakt but is not endorsed or certified by Trakt.
-
-## Support
-- <img src="docs/heart.svg" height="18" align="top"> Support the project / Request a feature: [Ko-fi](https://ko-fi.com/simussu) <img src="docs/heart.svg" height="18" align="top">
-- <img src="docs/discord.svg" height="18" align="top"> [Discord](https://discord.gg/SJEtyV3kW6)
-- Report bugs/issues: [stremio-origin/android-phone/issues](https://github.com/stremio-origin/android-phone/issues)
-
-## Credits
+## Credits & Upstream
+- Forked from [stremio-origin/android-phone](https://github.com/stremio-origin/android-phone) — all credit for the original native C engine and mobile UI goes to the upstream authors.
 - Interface sounds: [Interface Sounds](https://kenney.nl/assets/interface-sounds) by Kenney (CC0).
-- The glass look: [liquid-glass-react](https://github.com/rdev/liquid-glass-react) by rdev; the app ships a modified version.
-- Torrents: [Nuvio Engine](https://github.com/NuvioMedia/nuvio-engine) (GPL-3.0); the app ships a modified version.
-- Country flags: [Twemoji](https://github.com/jdecked/twemoji) by Twitter, Inc. and other contributors (CC-BY 4.0).
-- Video: libVLC (LGPL-2.1 or later). Downloads: Gopeed's HTTP downloader (GPL-3.0). The full list is in `third_party/licenses/README.txt`.
+- Glass styling inspired by [liquid-glass-react](https://github.com/rdev/liquid-glass-react) by rdev.
+- Torrents: modified [Nuvio Engine](https://github.com/NuvioMedia/nuvio-engine) (GPL-3.0).
+- Video: libVLC (LGPL-2.1+). Downloads: Gopeed HTTP downloader (GPL-3.0). Country flags: [Twemoji](https://github.com/jdecked/twemoji) (CC-BY 4.0).
 
 ## Licence
-GPL-3.0, see [LICENSE](LICENSE). Third-party components and their licences: [third_party/licenses/README.txt](third_party/licenses/README.txt).
+GPL-3.0, see [LICENSE](LICENSE). Third-party components and licences: [third_party/licenses/README.txt](third_party/licenses/README.txt).
 
 Provided as is, for personal use on devices you own.
