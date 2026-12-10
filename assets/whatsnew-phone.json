@@ -1,15 +1,15 @@
 {
-  "version": "1.2.20",
+  "version": "1.2.21",
   "items": [
+    {
+      "icon": "st_play",
+      "title": "Cinema-Grade Sources Sheet",
+      "text": "Redesigned stream cards with structured colour-coded spec pills (4K gold, 1080p blue, DV/HDR purple, Audio teal, Instant ⚡ emerald, Preferred Language), right-aligned file size, hairline-separated metadata footer, and layered glass tiles."
+    },
     {
       "icon": "st_look",
       "title": "True Full-Colour Emojis & Flags",
-      "text": "Bundled 117 full-colour Twemoji sprites and preserved emojis & country flags in stream cards — no more missing gaps or plain text codes."
-    },
-    {
-      "icon": "st_addon",
-      "title": "HTTP/2, ETag Cache & Addon Health Monitor",
-      "text": "Faster parallel requests via HTTP/2 and 304 ETag caching, live addon latency & status, and automatic 5-minute circuit breaker."
+      "text": "117 bundled Twemoji sprites and real country flags across every stream card."
     },
     "And much more."
   ],

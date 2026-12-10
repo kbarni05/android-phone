@@ -79,6 +79,15 @@ static void st_info(const Stream *st, StInfo *o) { memset(o, 0, sizeof *o);
   if (size[0]) L += snprintf(o->stats + L, sizeof o->stats - L, "%s%s", L ? "  \xc2\xb7  " : "", size);
   if (from[0]) L += snprintf(o->stats + L, sizeof o->stats - L, "%s%s", L ? "  \xc2\xb7  " : "", from);
   if (flags[0] && L < sizeof o->stats) snprintf(o->stats + L, sizeof o->stats - L, "%s%s", L ? "  \xc2\xb7  " : "", flags); }
+static float draw_spec_pill(float x, float y, float maxX, const char *txt, uint32_t bg, uint32_t bd, uint32_t fg) {
+  if (!txt || !*txt) return 0;
+  float w = text_width(txt, F_TINY - 1, 800, 0.3f) + 22, h = 32;
+  if (x + w > maxX) return 0;
+  gfx_rrect(x, y, w, h, 10, bg);
+  if (bd) gfx_ring(x, y, w, h, 10, 1.1f, bd);
+  text_draw(txt, x + w / 2, y + h / 2 - text_line_height(F_TINY - 1) / 2.0f, F_TINY - 1, 800, fg, 0.3f, 0, ALIGN_CENTER);
+  return w + 8;
+}
 static void st_draw(float a) { ph_fly_ready(&S.it);
   float h = SB_H - INS_T - 60, y = sheet_panel(h, a), cw = SB_W - 2 * PAD;
   /* the title: its logo, else its name */
@@ -208,34 +217,77 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
   for (int oi = 0; oi < nord; oi++) { int i = ord[oi]; Stream *s2 = &S.s[i]; shown++;
     if (rowAt[i] == 0) rowAt[i] = stFresh || listA.v < 0.99f || a < 0.99f ? -1 : now + 0.05 * (newN < 8 ? newN++ : 8); /* a card that came while its list was in view: in after the one before it */
     float rk = rowAt[i] < 0 ? 1 : ease_apply(EASE_OUT, clampf((float)((now - rowAt[i]) / 0.34), 0, 1)); if (rk < 0.999f) { gfx_opacity_push(rk); gfx_offset_push(0, 26 * (1 - rk)); }
-    StInfo si; st_info(s2, &si); float rx = PAD - 6, rw = cw + 12, iw = rw - 40 - 84; int best = i == S.best; int isPref = (lmCache[i] & BEST_LM_PREF) != 0; const char *lbdg = bdgCache[i];
-    int nt = si.title[0] ? text_wrap_count(si.title, iw, 4, F_TINY + 1, 500, 0) : 0; float lh = 30, rh = 22 + 40 + nt * lh + (si.stats[0] ? 40 : 0) + 18; if (rh < 104) rh = 104;
+    StInfo si; st_info(s2, &si); float rx = PAD - 6, rw = cw + 12, iw = rw - 42 - 86; int best = i == S.best; int isPref = (lmCache[i] & BEST_LM_PREF) != 0; const char *lbdg = bdgCache[i];
+    /* Parse structured cinema specs for formal card header */
+    char rawInf[1200], hdr[32] = "", aud[32] = "", szStr[24] = "";
+    best_stream_info(s2, rawInf, sizeof rawInf);
+    const char *res = best_res_of(rawInf);
+    best_hdr_of(rawInf, hdr, sizeof hdr);
+    best_audio_of(rawInf, aud, sizeof aud);
+    double mb = best_stream_mb(s2);
+    if (mb >= 1024.0) snprintf(szStr, sizeof szStr, "%.1f GB", mb / 1024.0);
+    else if (mb > 0) snprintf(szStr, sizeof szStr, "%.0f MB", mb);
+    int hasSpecs = (res[0] || hdr[0] || aud[0] || best || lbdg[0] || szStr[0]);
+    const char *bodyTxt = si.title[0] ? si.title : (hasSpecs ? si.name : "");
+    char foot[240] = "";
+    if (S.only < 0 && s2->addon[0]) snprintf(foot, sizeof foot, "%s%s%s", s2->addon, si.stats[0] ? "  \xc2\xb7  " : "", si.stats);
+    else if (si.stats[0]) snprintf(foot, sizeof foot, "%s", si.stats);
+    else if (s2->addon[0]) snprintf(foot, sizeof foot, "%s", s2->addon);
+    int nt = bodyTxt[0] ? text_wrap_count(bodyTxt, iw, 3, F_TINY + 1, 500, 0) : 0;
+    float lh = 30, rh = 20 + 40 + (nt ? 10 + nt * lh : 0) + (foot[0] ? 44 : 0) + 16; if (rh < 112) rh = 112;
     if (ry + rh > top - 10 && ry < bot + 10) {
-      float pk = press_k(rx, ry, rw - 84, rh), sc = 1 - 0.015f * pk; gfx_scale_push(sc, sc, rx + rw / 2, ry + rh / 2);
-      gfx_rrect(rx, ry, rw, rh, 22, best ? col_alpha(ACC, 0.18f) : isPref ? RGBA(24, 176, 122, pk > 0 ? (int)(36 + 22 * pk) : 28) : WHITE_A(pk > 0 ? (int)(10 + 20 * pk) : 8));
-      if (best) gfx_ring(rx, ry, rw, rh, 22, 1.5f, col_alpha(ACC2, 0.7f));
-      else if (isPref) { gfx_ring(rx, ry, rw, rh, 22, 1.3f, RGBA(58, 224, 162, 130)); gfx_rrect(rx, ry + 16, 5, rh - 32, 2.5f, RGBA(64, 232, 170, 220)); }
-      /* its name, then its tags on the same line (never over the words) */
-      float x = rx + 20, y1 = ry + 22;
-      float tagSpace = (lbdg[0] ? text_width(lbdg, F_TINY, 800, 0.5f) + 32 : 0) + (s2->p2p ? 76 : 0) + (best ? 130 : 0);
-      float nw = text_draw(si.name, x, y1 + 18 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 800, WHITE_A(best || isPref ? 255 : 240), 0, fmaxf(iw - tagSpace, 160), ALIGN_START); x += nw + 12;
-      if (lbdg[0]) {
-        float bw = text_width(lbdg, F_TINY, 800, 0.5f) + 22;
-        gfx_rrect(x, y1 + 3, bw, 30, 15, isPref ? RGBA(34, 198, 138, 68) : WHITE_A(22));
-        gfx_ring(x, y1 + 3, bw, 30, 15, 1.1f, isPref ? RGBA(76, 238, 176, 180) : WHITE_A(48));
-        text_draw(lbdg, x + 11, y1 + 18 - text_line_height(F_TINY) / 2.0f, F_TINY, 800, isPref ? RGB(0x74, 0xf8, 0xc8) : WHITE_A(225), 0.5f, 0, ALIGN_LEFT);
-        x += bw + 8;
+      float pk = press_k(rx, ry, rw - 86, rh), sc = 1 - 0.014f * pk; gfx_scale_push(sc, sc, rx + rw / 2, ry + rh / 2);
+      /* Layered cinema glass card surface */
+      if (best) {
+        gfx_rrect_v(rx, ry, rw, rh, 24, col_alpha(ACC, 0.24f), col_alpha(ACC, 0.09f));
+        gfx_ring(rx, ry, rw, rh, 24, 1.5f, col_alpha(ACC2, 0.78f));
+        gfx_rrect(rx, ry + 18, 5, rh - 36, 2.5f, ACC2);
+      } else if (isPref) {
+        gfx_rrect_v(rx, ry, rw, rh, 24, RGBA(24, 168, 118, pk > 0 ? (int)(44 + 20 * pk) : 34), RGBA(14, 96, 68, 16));
+        gfx_ring(rx, ry, rw, rh, 24, 1.3f, RGBA(58, 224, 162, 138));
+        gfx_rrect(rx, ry + 18, 5, rh - 36, 2.5f, RGBA(64, 232, 170, 225));
+      } else {
+        gfx_rrect_v(rx, ry, rw, rh, 24, WHITE_A(pk > 0 ? (int)(20 + 18 * pk) : 14), WHITE_A(pk > 0 ? 14 : 7));
+        gfx_ring(rx, ry, rw, rh, 24, 1.0f, WHITE_A(24));
       }
-      if (s2->p2p) { float bw = text_width("P2P", F_TINY, 800, 0.5f) + 20; gfx_rrect(x, y1 + 3, bw, 30, 15, col_alpha(ACC, 0.4f)); text_draw("P2P", x + 10, y1 + 18 - text_line_height(F_TINY) / 2.0f, F_TINY, 800, ACC3, 0.5f, 0, ALIGN_LEFT); x += bw + 8; }
-      if (best) { const char *bl = T("Best fit"); float bw = text_width(bl, F_TINY, 800, 0) + 20; gfx_rrect(x, y1 + 3, bw, 30, 15, ACC); text_draw(bl, x + 10, y1 + 18 - text_line_height(F_TINY) / 2.0f, F_TINY, 800, ACC_FG, 0, 0, ALIGN_LEFT); }
-      float ty2 = y1 + 46; if (nt) { text_draw_wrapped(si.title, rx + 20, ty2, iw, 4, F_TINY + 1, 500, WHITE_A(200), 0, ALIGN_START, lh); ty2 += nt * lh; }
-      if (si.stats[0]) text_draw(si.stats, rx + 20, ty2 + 8, F_TINY, 700, TXT3, 0, iw, ALIGN_START);
-      gfx_scale_pop(); hit_act(rx, ry, rw - 84, rh, play_act, i, 0);
+      /* Row 1: Formal spec-pill bar + right-aligned tabular file size */
+      float x = rx + 22, y1 = ry + 20;
+      float szW = szStr[0] ? text_width(szStr, F_SMALL, 800, 0) + 14 : 0;
+      float pillMaxX = rx + 22 + iw - szW;
+      if (hasSpecs) {
+        if (best) x += draw_spec_pill(x, y1 + 2, pillMaxX, T("Best fit"), ACC, 0, ACC_FG);
+        if (res[0]) {
+          int is4k = !strcmp(res, "4K"), isFhd = !strcmp(res, "1080p") || !strcmp(res, "1440p");
+          uint32_t bg = is4k ? RGBA(245, 185, 55, 48) : isFhd ? RGBA(70, 148, 255, 42) : WHITE_A(20);
+          uint32_t bd = is4k ? RGBA(255, 210, 96, 155) : isFhd ? RGBA(120, 186, 255, 130) : WHITE_A(44);
+          uint32_t fg = is4k ? RGB(0xff, 0xd6, 0x66) : isFhd ? RGB(0x94, 0xc9, 0xff) : WHITE_A(225);
+          x += draw_spec_pill(x, y1 + 2, pillMaxX, res, bg, bd, fg);
+        }
+        if (hdr[0]) x += draw_spec_pill(x, y1 + 2, pillMaxX, hdr, RGBA(176, 98, 255, 40), RGBA(210, 152, 255, 135), RGB(0xdc, 0xb0, 0xff));
+        if (aud[0]) x += draw_spec_pill(x, y1 + 2, pillMaxX, aud, RGBA(52, 196, 220, 34), RGBA(110, 224, 242, 120), RGB(0x8e, 0xe8, 0xf8));
+        if (lbdg[0]) x += draw_spec_pill(x, y1 + 2, pillMaxX, lbdg, isPref ? RGBA(34, 198, 138, 64) : WHITE_A(22), isPref ? RGBA(76, 238, 176, 180) : WHITE_A(48), isPref ? RGB(0x74, 0xf8, 0xc8) : WHITE_A(225));
+        if (cacCache[i]) x += draw_spec_pill(x, y1 + 2, pillMaxX, "\xe2\x9a\xa1", RGBA(34, 198, 138, 36), RGBA(76, 238, 176, 125), WHITE_A(245));
+        else if (s2->p2p) x += draw_spec_pill(x, y1 + 2, pillMaxX, "P2P", col_alpha(ACC, 0.36f), col_alpha(ACC2, 0.6f), ACC3);
+        if (szStr[0]) text_draw(szStr, rx + 22 + iw, y1 + 18 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 800, WHITE_A(235), 0, szW, ALIGN_END);
+      } else {
+        text_draw(si.name, x, y1 + 18 - text_line_height(F_SMALL + 1) / 2.0f, F_SMALL + 1, 800, WHITE_A(245), 0, iw, ALIGN_START);
+      }
+      /* Row 2: Clean release/title body */
+      float ty2 = y1 + 44;
+      if (nt) { text_draw_wrapped(bodyTxt, rx + 22, ty2, iw, 3, F_TINY + 1, 500, WHITE_A(212), 0, ALIGN_START, lh); ty2 += nt * lh + 8; }
+      /* Row 3: Formal hairline-separated footer (addon · seeds · flags) */
+      if (foot[0]) {
+        gfx_rect(rx + 22, ty2 + 2, iw, 1, WHITE_A(16));
+        text_draw(foot, rx + 22, ty2 + 12, F_TINY, 650, TXT3, 0, iw, ALIGN_START);
+      }
+      gfx_scale_pop(); hit_act(rx, ry, rw - 86, rh, play_act, i, 0);
       { float fx, fy, fx0, fy0; int held; static int fired; int down = ph_finger(&fx, &fy, &fx0, &fy0, &held); if (!down) { fired = 0; stHoldSkip = 0; } if (stHoldSkip) fired = 1; /* a hold on the card: its menu */
         if (down && held && !fired && stPop < 0 && fx0 >= rx && fx0 < rx + rw && fy0 >= ry && fy0 < ry + rh && fy0 > top && fy0 < bot) { fired = 1; stPop = i; stPopArmed = 0; stHoldAt = app_now(); ph_hold_mark(); pplat_haptic_k(HK_POP, 0.8f); } }
-      float ex = rx + rw - 64; if (ph_pressed(ex - 12, ry, 80, rh)) gfx_circle(ex + 22, ry + rh / 2, 32, WHITE_A(22)); icon_draw("ph_ext", ex, ry + rh / 2 - 22, 44, WHITE_A(170)); hit_act(ex - 14, ry, 84, rh, ext_act, i, 0); }
+      /* Vertical hairline divider + External player button */
+      gfx_rect(rx + rw - 84, ry + 18, 1, rh - 36, WHITE_A(18));
+      float ex = rx + rw - 64; if (ph_pressed(ex - 12, ry, 80, rh)) gfx_circle(ex + 22, ry + rh / 2, 32, WHITE_A(22)); icon_draw("ph_ext", ex, ry + rh / 2 - 22, 44, WHITE_A(175)); hit_act(ex - 14, ry, 84, rh, ext_act, i, 0); }
     if (rk < 0.999f) { gfx_offset_pop(); gfx_opacity_pop(); }
-    ry += rh + 10; }
+    ry += rh + 12; }
   stFresh = 0;
   if (!shown) { if (!S.done) { ry = top + 380; } else text_draw_wrapped(T("Nothing from this addon."), PAD + 8, top + 30, cw, 3, F_BODY, 500, TXT2, 0, ALIGN_START, 34); }
   gfx_opacity_pop(); gfx_offset_pop(); S.v.max = ry + S.v.pos - bot + 20; gfx_clip_pop();
