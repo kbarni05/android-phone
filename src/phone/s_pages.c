@@ -19,9 +19,9 @@
 /* ---- Library ---- */
 /* the same as the TV's: All, Movies, Series, In progress, Watched, Not watched (each with its count), four orders
    (recently added, recently watched, A-Z, newest), then Downloads: what is kept on the phone */
-#define LNF 7
-static const char *LF_LB[LNF] = { "All", "Movies", "Series", "In progress", "Watched", "Not watched", "Collections" };
-static const int LF_ORD[LNF] = { 0, 5, 1, 2, 3, 4, 6 }; /* as shown: All, Not watched, then Movies, Series, In progress, Watched */
+#define LNF 9
+static const char *LF_LB[LNF] = { "All", "Movies", "Series", "In progress", "Watched", "Not watched", "Collections", "\xe2\x89\xa4 90m", "\xe2\x89\xa4 120m" };
+static const int LF_ORD[LNF] = { 0, 5, 7, 8, 1, 2, 3, 4, 6 }; /* All, Not watched, <=90m, <=120m, Movies, Series, In progress, Watched, Collections */
 static void lib_filter(int a, int b);
 static void lib_pick(int pos, int b) { lib_filter(LF_ORD[pos], b); }
 static const char *LS_KEY[4] = { "added", "watched", "az", "year" };
@@ -35,7 +35,12 @@ static double iso_ms(const cJSON *v) {
   return 0;
 }
 static int lib_sort_key(void) { const char *k = store_get("libSort", "added"); for (int i = 0; i < 4; i++) if (!strcmp(k, LS_KEY[i])) return i; return 0; }
-static int lpass(const LibIt *o, int f) { switch (f) { case 0: return 1; case 1: return !strcmp(o->it.type, "movie"); case 2: return !strcmp(o->it.type, "series"); case 3: return o->cw; case 4: return o->done; case 5: return !o->done && !o->cw; default: return 0; } } /* (Downloads: none kept yet) */
+static int lpass(const LibIt *o, int f) {
+  switch (f) {
+    case 0: return 1; case 1: return !strcmp(o->it.type, "movie"); case 2: return !strcmp(o->it.type, "series");
+    case 3: return o->cw; case 4: return o->done; case 5: return !o->done && !o->cw;
+    case 7: case 8: { const cJSON *m = sb_meta_cached(o->it.type, o->it.id); int rt = m ? atoi(js_str(m, "runtime", "0")) : 0; return rt > 0 && rt <= (f == 7 ? 90 : 120); }
+    default: return 0; } }
 /* the collections the Library's titles are in: one card each (its poster, its name), once its details are in and it
    has two titles or more; made again whenever more is known (as the TV's) */
 static ItemList LC; static unsigned lcVer = ~0u, lcLib = ~0u;
@@ -101,8 +106,12 @@ static void lib_draw(void) {
       float ntw = text_width(T("Library"), (int)fp, 900, -1.0f + 0.6f * k), nth = text_line_height((int)fp); libGrpW = ntw + 2 * TITLE_PX;
       libNameX = SB_W / 2 - (12 + 76) / 2.0f * k; ph_title_pill(libNameX - ntw / 2, ty + (text_line_height((int)px) - nth) / 2.0f, ntw, nth, k);
       text_draw(T("Library"), libNameX, ty + (text_line_height((int)px) - text_line_height((int)fp)) / 2.0f, (int)fp, 900, TXT, -1.0f + 0.6f * k, mw, ALIGN_CENTER); } /* (clear of the order button beside it, in every language) */
-    /* the order: a pill with the count under the name; scrolled, it gathers into a round button at the top right */
-    char n[16], line[120]; snprintf(n, sizeof n, "%d", L.counts[0]); snprintf(line, sizeof line, "%s  \xc2\xb7  %s", T1("{n} titles", "n", n), T(LS_LB[lib_sort_key()]));
+    /* the order: a pill with the count under the name (or live finish time for <=90m / <=120m); scrolled, it gathers into a round button at the top right */
+    char n[16], line[120]; snprintf(n, sizeof n, "%d", L.counts[L.filter]);
+    if (L.filter == 7 || L.filter == 8) {
+      int mins = L.filter == 7 ? 90 : 120; time_t et = time(NULL) + mins * 60; struct tm *lt = localtime(&et);
+      snprintf(line, sizeof line, "%s  \xc2\xb7  %s %02d:%02d", T1("{n} titles", "n", n), T("Ends by"), lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0);
+    } else snprintf(line, sizeof line, "%s  \xc2\xb7  %s", T1("{n} titles", "n", n), T(LS_LB[lib_sort_key()]));
     float tw = text_width(line, F_SMALL, 700, 0), w0 = tw + 76, h0 = 54, x0 = SB_W / 2 - w0 / 2, y0 = INS_T + 108;
     float d = 76, x1 = libNameX + libGrpW / 2 + 12, y1 = ty + text_line_height((int)px) / 2.0f - d / 2;
     float w = w0 + (d - w0) * k, h = h0 + (d - h0) * k, x = x0 + (x1 - x0) * k, py = y0 + (y1 - y0) * k;

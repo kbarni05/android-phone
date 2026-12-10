@@ -4606,6 +4606,33 @@ void player_sub_text(char *o, size_t cap) { o[0] = 0; if (!player_open() || cap 
   if (!P.ncues || !strncmp(P.curSub, "emb", 3)) return; double t = video_time() - P.subDelay;
   for (int i = 0; i < P.ncues && n + 2 < cap; i++) if (t >= P.cues[i].s && t <= P.cues[i].e && P.cues[i].t) { sub_plain(P.cues[i].t, tmp, sizeof tmp); if (!tmp[0]) continue; n += (size_t)snprintf(o + n, cap - n, "%s%s", n ? "\n" : "", tmp); if (n >= cap) n = cap - 1; } }
 double player_sub_delay(void) { return P.subDelay; }
+/* #5 Subtitle Quote Search (Jump to Quote): case-insensitive search across loaded subtitle cues */
+int player_sub_search(const char *q, int max, double *times, char (*lines)[120]) {
+  if (!P.cues || P.ncues <= 0) return -1;
+  if (!q || !*q || max <= 0) return P.ncues;
+  char ql[96]; size_t qn = 0;
+  for (const char *p = q; *p && qn + 1 < sizeof ql; p++) ql[qn++] = (char)tolower((unsigned char)*p);
+  ql[qn] = 0;
+  int found = 0;
+  for (int i = 0; i < P.ncues && found < max; i++) {
+    const char *s = P.cues[i].t; if (!s || !*s) continue;
+    char cl[120], low[120]; size_t cn = 0; int inTag = 0;
+    for (const char *p = s; *p && cn + 1 < sizeof cl; p++) {
+      if (*p == '<') { inTag = 1; continue; }
+      if (*p == '>') { inTag = 0; continue; }
+      if (inTag) continue;
+      char ch = (*p == '\n' || *p == '\r') ? ' ' : *p;
+      cl[cn] = ch; low[cn] = (char)tolower((unsigned char)ch); cn++;
+    }
+    cl[cn] = 0; low[cn] = 0;
+    if (strstr(low, ql)) {
+      if (times) { double t = P.cues[i].s + P.subDelay; times[found] = t < 0 ? 0 : t; }
+      if (lines) snprintf(lines[found], 120, "%s", cl);
+      found++;
+    }
+  }
+  return found;
+}
 void player_sub_delay_add(double d) { if (d == 0) { P.subDelay = 0; sync_undo(); } else dly_change(d); refresh_tray(4); } /* the phone's stepper (the TV's card is driven by arrows) */
 int  player_tray_item(int c, int i, const char **lb, const char **sub, const char **vl, const char **thumb, int *on, int *spin, int *tool) {
   TItem *t = tray_at(c, i); if (!t) return -1; *lb = t->lb; *sub = t->sub; *vl = t->vl; *thumb = t->th; *on = t->on || t->d >= 1; *spin = t->spin; *tool = t->tool; return t->k; }

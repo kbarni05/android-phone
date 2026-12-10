@@ -988,8 +988,10 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       static const Opt UIT[] = { { "90", "Small (90%)" }, { "100", "Comfortable (100%)" }, { "110", "Large (110%)" }, { "120", "Extra large (120%)" } };
       y += head(y, T("Motion")); grp(y, 1);
       ch_row(y, T("Animations"), T("Full, a calmer pace, faster, or off"), "uiMotion", MO, N(MO), "full"); y = grp_end();
-      y += head(y, T("Look")); grp(y, 3);
+      y += head(y, T("Look")); grp(y, 4);
       ch_row(y, T("Glass"), T("Solid panes are clearer and easier on older phones"), "uiGlass", GL, N(GL), "glass"); y += RH;
+      { static const Opt AG[] = { { "off", "Off" }, { "subtle", "Subtle" }, { "vivid", "Vivid" } };
+        ch_row(y, T("Ambient cinema glow"), T("Soft ambient glow along letterbox edges during playback"), "ambientGlow", AG, N(AG), "subtle"); y += RH; }
       ch_row(y, T("UI scale"), NULL, "uiScale", UIS, N(UIS), "100"); y += RH;
       ch_row(y, T("Text size"), NULL, "uiTextSize", UIT, N(UIT), "100"); y = grp_end();
       break; }
