@@ -1,10 +1,10 @@
 {
-  "version": "1.2.28",
+  "version": "1.2.29",
   "items": [
     {
       "icon": "st_look",
-      "title": "Physical Liquid Glass Optics",
-      "text": "Upgraded OpenGL Liquid Glass shaders with curved SDF bevel refraction, RGB chromatic prism dispersion, Fresnel rim reflectance, and dual-light specular highlights."
+      "title": "Liquid Glass v3.4 Physics & Shaders",
+      "text": "Ported the exact Liquid Glass v3.4 optical shaders (analytical SDF gradient, bevel height field, 3D inner thickness bands, cyan prism bounce, warm bottom caustic) plus out-of-phase droplet press springs (ζ 0.42 / 0.34), clear-glass crossing switches, and a stretching clear-glass player seekbar lens."
     },
     {
       "icon": "st_down",

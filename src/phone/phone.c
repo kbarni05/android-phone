@@ -426,15 +426,20 @@ static void lglass_p(float x, float y, float w, float h, float r, uint32_t tint,
   lglass_old(x, y, w, h, r, tint);
   if (press > 0.01f) { gfx_rrect(x, y, w, h, r, WHITE_A((int)(24 * press))); gfx_ring(x, y, w, h, r, 1.3f, col_alpha(ACC2 | 0xff000000u, 0.42f * press)); } }
 __attribute__((unused)) static void lglass(float x, float y, float w, float h, float r, uint32_t tint) { lglass_p(x, y, w, h, r, tint, 0); }
-/* its "elasticity" (0.15): near the finger (within 200 of its edges) it leans towards it and stretches along that way;
-   pressed, 0.96; each eased over 0.2 s */
-typedef struct { float tx, ty, sx, sy; } Elx;
+/* Liquid Glass v3.4 elastic physics (ported from physics.ts HOVER_X 17/0.42 & HOVER_Y 12/0.34):
+   width and height use out-of-phase damped springs so pressed glass swells & wobbles like a liquid droplet */
+typedef struct { float tx, ty, sx, sy, vx, vy; } Elx;
 static void elastic(Elx *e, float x, float y, float w, float h, int pressed) { float tx = 0, ty = 0, sx = 1, sy = 1, cx = x + w / 2, cy = y + h / 2;
+  if (e->sx == 0) { e->sx = e->sy = 1; }
   if (F.down) { float dx = F.x - cx, dy = F.y - cy, ex = fmaxf(0, fabsf(dx) - w / 2), ey = fmaxf(0, fabsf(dy) - h / 2), ed = sqrtf(ex * ex + ey * ey), zone = 200 * 1.75f;
     if (ed < zone) { float fade = 1 - ed / zone, cd = sqrtf(dx * dx + dy * dy); tx = dx * 0.15f * 0.1f * fade; ty = dy * 0.15f * 0.1f * fade;
       if (cd > 0) { float nx = dx / cd, ny = dy / cd, si = fminf(cd / (300 * 1.75f), 1) * 0.15f * fade; sx = fmaxf(0.8f, 1 + fabsf(nx) * si * 0.3f - fabsf(ny) * si * 0.15f); sy = fmaxf(0.8f, 1 + fabsf(ny) * si * 0.3f - fabsf(nx) * si * 0.15f); } } }
-  if (pressed) { sx = sy = 0.945f; }
-  float k = clampf(phDt * 18.0f, 0, 1); e->tx += (tx - e->tx) * k; e->ty += (ty - e->ty) * k; e->sx += (sx - e->sx) * k; e->sy += (sy - e->sy) * k; if (e->sx == 0) { e->sx = e->sy = 1; } }
+  if (pressed) { sx = 1.045f; sy = 1.06f; } /* Liquid Glass v3.4 press swell (GlassButton) */
+  float k = clampf(phDt * 18.0f, 0, 1); e->tx += (tx - e->tx) * k; e->ty += (ty - e->ty) * k;
+  LgSpring spx = { e->sx, e->vx }, spy = { e->sy, e->vy };
+  lg_spring_step(&spx, sx, LG_HOVER_XW, LG_HOVER_XZ, phDt);
+  lg_spring_step(&spy, sy, LG_HOVER_YW, LG_HOVER_YZ, phDt);
+  e->sx = spx.x; e->vx = spx.v; e->sy = spy.x; e->vy = spy.v; }
 static void el_push(const Elx *e, float cx, float cy) { gfx_offset_push(e->tx, e->ty); gfx_scale_push(e->sx ? e->sx : 1, e->sy ? e->sy : 1, cx, cy); }
 static void el_pop(void) { gfx_scale_pop(); gfx_offset_pop(); }
 /* the words and signs on it: the library's text shadow (0 2 12, 40 % black) */
