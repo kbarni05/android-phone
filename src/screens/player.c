@@ -4511,6 +4511,8 @@ int player_now(Item *it, char *vid, size_t vcap, const Stream **st) { if (!P.ope
   snprintf(it->id, sizeof it->id, "%s", P.id); snprintf(it->type, sizeof it->type, "%s", P.type); snprintf(it->name, sizeof it->name, "%s", P.name); snprintf(it->poster, sizeof it->poster, "%s", P.poster); snprintf(it->background, sizeof it->background, "%s", P.bg); snprintf(it->logo, sizeof it->logo, "%s", P.logo);
   snprintf(vid, vcap, "%s", P.vid[0] ? P.vid : P.id); *st = &P.st; return 1; }
 const char *player_title_id(void) { return P.id; }
+int player_season(void) { return P.season; }
+int player_episode(void) { return P.episode; }
 /* X-Ray: current episode/movie overview, rating, runtime, genres, and cast (TMDB credits with Cinemeta fallback) */
 void player_xray_info(char *epLine, size_t epCap, char *desc, size_t dCap, char *rating, size_t rCap, char *runtime, size_t rtCap, char *genres, size_t gCap) {
   if (epCap) epLine[0] = 0; if (dCap) desc[0] = 0; if (rCap) rating[0] = 0; if (rtCap) runtime[0] = 0; if (gCap) genres[0] = 0;

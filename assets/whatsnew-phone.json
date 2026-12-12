@@ -1,15 +1,20 @@
 {
-  "version": "1.2.33",
+  "version": "1.2.34",
   "items": [
     {
-      "icon": "st_look",
-      "title": "Frosted Description Cards Across Home & Title Details",
-      "text": "Placed movie and series descriptions inside dark frosted-glass containers with accent edge bars, crisp high-contrast text, and an inline Read more / Less toggle on Title Details."
+      "icon": "ph_spark",
+      "title": "AI Companion (your own key)",
+      "text": "Bring your own key: Google Gemini, any OpenAI-compatible service, or a local Ollama. Add it under Settings > AI assistant. Nothing runs until you ask, and it stays on your phone."
     },
     {
-      "icon": "lib_seen",
-      "title": "Readable Episode Overviews & Card Previews",
-      "text": "Wrapped episode overviews, long-press card previews, and Rate-a-few swipe card descriptions in soft frosted containers so text stays effortlessly readable over bright artwork."
+      "icon": "similar",
+      "title": "Mood discovery",
+      "text": "A Mood chip on Home and Discover: tap a mood, or ask in your own words (\u201csomething cozy\u201d, \u201cshort and intense\u201d), and the AI finds films and shows from your Library and taste marks."
+    },
+    {
+      "icon": "reviews",
+      "title": "Spoiler-free recaps & X-Ray AI",
+      "text": "An AI tab in X-Ray: Previously on, characters so far, catch me up, trivia and themes, anchored to where you are. Recaps only use what aired before the episode you are about to watch."
     },
     "And much more."
   ],

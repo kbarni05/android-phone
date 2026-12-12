@@ -231,6 +231,7 @@ static void keyboard_tick(void) {
 /* ---- sheets ---- */
 static const PhSheet *closing, *queued; static Tween sheetA; /* queued: the next sheet, opened once the one going has gone */ static Scroll pull;
 static int host_key(int k) { if (sheet && sheet->key && sheet->key(k)) return 1; if (k == K_BACK) { ph_sheet_close(); return 1; } return 1; }
+static void host_text(const char *utf8) { if (sheet && sheet->text) sheet->text(utf8); }
 static void host_tick(float dt) { tween_tick(&sheetA, dt);
   if (sheet && !pull.drag && (pull.pos < -170 || (pull.pos < -30 && pull.vel < -900))) ph_sheet_close(); /* let go far enough down, or flicked down: it goes */
   if (sheet) scroll_tick(&pull);
@@ -247,7 +248,7 @@ void phone_col_push(float maxW) { if (colOn || SB_W <= maxW + 40) return; colX =
 void phone_col_pop(void) { col_end(); }
 static void host_draw(void) { const PhSheet *s = sheet ? sheet : closing; sheetShown = s && sheetA.v > 0.001f; if (!sheetShown) return; float cw = SB_W > 900 ? 760 : SB_W; if (s->wide > 0 && SB_W > SB_H && SB_W > 900) cw = fminf(SB_W - 40, s->wide); if (s->wide < 0 && SB_W > 900) cw = fminf(SB_W - 40, -s->wide); /* (wide < 0: a small sheet, no wider than that on a wide screen) */ colX = (SB_W - cw) / 2; col_begin(); sheetDrawing = 1; s->draw(sheetA.v); sheetDrawing = 0; col_end(); }
 static int host_origin(float *x, float *y) { *x = SB_W / 2; *y = SB_H; return 1; }
-static Screen sheetHost = { NULL, NULL, host_key, host_tick, host_draw, NULL, NULL, NULL, host_origin, NULL };
+static Screen sheetHost = { NULL, NULL, host_key, host_tick, host_draw, NULL, NULL, host_text, host_origin, NULL };
 void ph_sheet_open(const PhSheet *s) { if (F.down) ph_press_cancel(); if (app_overlay && app_overlay != &sheetHost) return;
   if (!sheet && closing && closing != s && sheetA.v > 0.001f) { queued = s; return; } /* another sheet still going: this one rises after it */ queued = NULL; closing = NULL; sheet = s; app_overlay = &sheetHost; memset(&pull, 0, sizeof pull); pull.free = 1; tween_to(&sheetA, 1, 0.34f, EASE_WEB); phone_keyboard(0); }
 void ph_sheet_close(void) { if (!sheet) { queued = NULL; return; } closing = sheet; sheet = NULL; pull.drag = 0; pull.vel = 0; tween_to(&sheetA, 0, 0.24f, EASE_CSS_EASE); }

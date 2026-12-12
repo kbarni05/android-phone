@@ -29,6 +29,7 @@
 #include "core/credits.h"
 #include "core/tmdb.h"
 #include "core/parental.h"
+#include "core/ai.h"
 #include "core/best.h"
 #include "core/video.h"
 #include "core/live.h"
@@ -132,6 +133,16 @@ static char xrCNames[12][96], xrCRoles[12][96], xrCImgs[12][300]; static int xrC
 static double xrSTimes[32]; static char xrSNames[32][96]; static int xrSKinds[32], xrSN, xrSCur;
 static unsigned xrJumpTok;
 static ParGuide xrPg; static unsigned xrPgSess = 1, xrReveal; /* the Parents tab: the guide, what the viewer revealed, and the ask it belongs to */
+static struct { char text[2048]; int mode, on, busy; unsigned sess; } xrAi; /* the AI tab (BYOK): one answer at a time */
+static void on_xrai(int ok, const char *text, void *ud) { if ((unsigned)(uintptr_t)ud != xrAi.sess) return; xrAi.busy = 0; xrAi.on = 1; snprintf(xrAi.text, sizeof xrAi.text, "%s", (!ok && (!text || !*text)) ? T("AI request failed") : (text ? text : "")); }
+static void xr_ai_ask(int mode) {
+  extern const char *player_name(void); extern const char *player_title_type(void); extern const char *player_title_id(void);
+  extern int player_season(void), player_episode(void); extern double player_time(void);
+  if (!ai_enabled()) { xrAi.mode = mode; xrAi.busy = 0; xrAi.on = 1; snprintf(xrAi.text, sizeof xrAi.text, "%s", T("Add an AI key in Settings")); return; }
+  if (xrAi.on && xrAi.mode == mode && xrAi.text[0]) return;
+  xrAi.mode = mode; xrAi.on = 0; xrAi.busy = 1; xrAi.text[0] = 0; xrAi.sess++;
+  ai_xray(player_name(), player_title_type(), player_title_id(), player_season(), player_episode(), (int)(player_time() / 60), mode, on_xrai, (void *)(uintptr_t)xrAi.sess);
+}
 static void on_xrpg(const ParGuide *g, void *ud) { if ((unsigned)(uintptr_t)ud != xrPgSess) return; if (g) xrPg = *g; }
 static void xr_pg_ask(void) { extern const char *player_title_id(void); const char *id = player_title_id(); if (!id || strncmp(id, "tt", 2)) return; xrPgSess++; xrPg.n = 0; xrReveal = 0; parental_get(id, on_xrpg, (void *)(uintptr_t)xrPgSess); }
 static uint32_t pn_col(int lvl) {
@@ -245,7 +256,7 @@ static void a_jump(int dir, int b) { (void)b; if (!can_seek()) return; hold_for_
 static double aspAt = -9; static Tween aspK; /* the size just changed: its name shown a moment in its pill */
 static void a_size(int a, int b) { (void)a; (void)b; player_next_aspect(); keep(); aspAt = app_now(); }
 static void a_next(int a, int b) { (void)a; (void)b; player_next(); }
-static void a_panel(int kind, int b) { (void)b; if (panel == kind) { a_back(0, 0); return; } if (!panel) { orgR = pillR[kind == 3 ? 4 : kind]; srcF = -1; } infoRow = -1; tween_set(&infoA, 0); panel = kind; shownKind = kind; memset(&panV, 0, sizeof panV); memset(&panV2, 0, sizeof panV2); memset(&tabV, 0, sizeof tabV); subStyle = 0; if (kind == 10) { xrPersonOn = 0; xrTab = 0; xrReveal = 0; xrPg.n = 0; xr_pg_ask(); }
+static void a_panel(int kind, int b) { (void)b; if (panel == kind) { a_back(0, 0); return; } if (!panel) { orgR = pillR[kind == 3 ? 4 : kind]; srcF = -1; } infoRow = -1; tween_set(&infoA, 0); panel = kind; shownKind = kind; memset(&panV, 0, sizeof panV); memset(&panV2, 0, sizeof panV2); memset(&tabV, 0, sizeof tabV); subStyle = 0; if (kind == 10) { xrPersonOn = 0; xrTab = 0; xrReveal = 0; xrPg.n = 0; xr_pg_ask(); xrAi.text[0] = 0; xrAi.on = 0; xrAi.busy = 0; xrAi.sess++; }
   if (kind >= 1 && kind <= 4) player_tray_open(kind); else player_tray_close();
   { void ph_live_panel_state(int on); void ph_live_panel_open(Scroll *list); ph_live_panel_state(kind == 9); if (kind == 9) ph_live_panel_open(&panV); }
   tween_to(&panA, 1, 0.36f, EASE_WEB); keep(); }
@@ -255,6 +266,7 @@ static void a_audmode(int m, int b) { (void)b; store_set("audioMode", m == 2 ? "
 static void a_vboost(int idx, int b) { (void)b; static const float VB[5] = { 1.0f, 1.25f, 1.50f, 1.75f, 2.0f }; if (idx < 0 || idx > 4) return; vBoost = VB[idx]; int v = (int)(100 * vBoost + 0.5f); video_set_volume(v, 0); sentVol = v; pplat_haptic_k(HK_PICK, 0.7f); keep(); }
 static void a_xrtab(int i, int b) { (void)b; xrTab = i; xrPersonOn = 0; xrConfirmWork = -1; panV.pos = 0; if (i == 3 && !xrPg.n) xr_pg_ask(); pplat_haptic_k(HK_TICK, 0.5f); keep(); }
 static void a_xrreveal(int i, int b) { (void)b; if (i >= 0 && i < PG_CATS) xrReveal ^= 1u << i; pplat_haptic_k(HK_TICK, 0.5f); keep(); }
+static void a_xrai(int m, int b) { (void)b; if (m >= 0 && m < AI_XR_N) xr_ai_ask(m); pplat_haptic_k(HK_TICK, 0.5f); keep(); }
 static void a_xractor(int i, int b) { (void)b; if (i < 0 || i >= xrCN) return; xrPersonOn = 1; xrConfirmWork = -1; xrPersonTid = xrCTids[i]; snprintf(xrPName, sizeof xrPName, "%s", xrCNames[i]); snprintf(xrPRole, sizeof xrPRole, "%s", xrCRoles[i]); snprintf(xrPImg, sizeof xrPImg, "%s", xrCImgs[i]); panV.pos = 0; pplat_haptic_k(HK_PICK, 0.7f); keep(); }
 static void a_xrwork(int i, int b) { (void)b; xrConfirmWork = (xrConfirmWork == i) ? -1 : i; pplat_haptic_k(HK_TICK, 0.5f); keep(); }
 static void a_xrwork_go(int i, int b) {
@@ -708,6 +720,21 @@ static float xray_panel_draw(float x, float y, float w, float lt) {
     }
     return y + 12;
   }
+  if (xrTab == 4) { /* AI companion (BYOK): only asked when tapped, spoiler-free */
+    if (y + 54 > lt - 20 && y < SB_H) { text_draw(T("AI companion"), x + 10, y + 6, ph_font_px(25), 800, ACC2, 1.2f, w - 40, ALIGN_START); gfx_rect(x + 8, y + 50, w - 16, 1, WHITE_A(22)); }
+    y += 62;
+    if (!ai_enabled()) { text_draw_wrapped(T("Add an AI key in Settings"), x + 14, y + 8, w - 28, 3, ph_font_px(23), 500, WHITE_A(155), 0, ALIGN_START, 34); return y + 80; }
+    float cw = (w - 2 * 10) / 2, ch2 = 46;
+    for (int i = 0; i < AI_XR_N; i++) { float x2 = x + 10 + (i % 2) * (cw + 10), y2 = y + (i / 2) * (ch2 + 8); int sel = i == xrAi.mode;
+      gfx_rrect(x2, y2, cw, ch2, ch2 / 2, sel ? col_alpha(ACC, 0.85f) : WHITE_A(12)); gfx_ring(x2, y2, cw, ch2, ch2 / 2, 1.1f, sel ? col_alpha(ACC2, 0.7f) : WHITE_A(28));
+      text_draw(ai_xray_label(i), x2 + cw / 2, y2 + (ch2 - text_line_height(ph_font_px(20))) / 2, ph_font_px(20), 700, sel ? ACC_FG : WHITE_A(220), 0, cw - 12, ALIGN_CENTER); phit(x2, y2, cw, ch2, a_xrai, i, 0); }
+    y += 3 * (ch2 + 8) + 8;
+    float boxH = fmaxf(300, lt - y - 40); gfx_rrect(x, y, w, boxH, 22, WHITE_A(10)); gfx_ring(x, y, w, boxH, 22, 1, WHITE_A(24));
+    if (xrAi.busy) { spinner(x + w / 2, y + 80, 18); text_draw(T("Asking the AI…"), x + w / 2, y + 120, ph_font_px(21), 500, WHITE_A(150), 0, w - 40, ALIGN_CENTER); }
+    else if (xrAi.on && xrAi.text[0]) text_draw_wrapped(xrAi.text, x + 18, y + 18, w - 36, 20, ph_font_px(21), 500, WHITE_A(225), 0, ALIGN_START, ph_font_px(21) + 7);
+    else text_draw_wrapped(T("Tap a card above to ask about this moment"), x + 18, y + 18, w - 36, 3, ph_font_px(21), 500, WHITE_A(150), 0, ALIGN_START, 30);
+    return y + boxH + 12;
+  }
   if (xrTab == 3) { /* Parents guide: IMDb's votes as cards, the reasons, and what is behind a spoiler */
     const ParGuide *g = &xrPg;
     if (y + 60 > lt - 20 && y < SB_H) {
@@ -978,13 +1005,13 @@ static void panel_draw(void) {
   float top = py + 136;
   /* X-Ray 2.0: 4-segment gliding tab switch (Overview | Scenes | Stream | Parents) */
   if (kind == 10 && !xrPersonOn) {
-    float sx = px + 28, totW = pw - 56, sw = totW / 4.0f, sh = 68;
+    float sx = px + 28, totW = pw - 56, sw = totW / 5.0f, sh = 68;
     static Tween xrSeg; tween_to(&xrSeg, (float)xrTab, 0.28f, EASE_WEB); tween_tick(&xrSeg, phDt);
     gfx_rrect(sx, top, totW, sh, sh / 2, WHITE_A(14)); gfx_ring(sx, top, totW, sh, sh / 2, 1.2f, WHITE_A(30));
     gfx_shadow(sx + xrSeg.v * sw + 3, top + 6, sw - 6, sh - 6, (sh - 6) / 2, 12, BLACK_A(80));
     gfx_rrect(sx + xrSeg.v * sw + 3, top + 3, sw - 6, sh - 6, (sh - 6) / 2, WHITE_A(242));
-    const char *tl[4] = { T("Overview"), T("Scenes"), T("Stream"), T("Parents") }; int tpx = ph_font_px(24);
-    for (int i = 0; i < 4; i++) {
+    const char *tl[5] = { T("Overview"), T("Scenes"), T("Stream"), T("Parents"), T("AI") }; int tpx = ph_font_px(22);
+    for (int i = 0; i < 5; i++) {
       float cx2 = sx + i * sw, k = clampf(1 - fabsf(xrSeg.v - (float)i), 0, 1);
       text_draw(tl[i], cx2 + sw / 2, top + sh / 2 - text_line_height(tpx) / 2.0f, tpx, 800, col_mix(WHITE_A(222), RGB(14, 12, 20), k), 0, sw - 10, ALIGN_CENTER);
       phit(cx2, top, sw, sh, a_xrtab, i, 0);
