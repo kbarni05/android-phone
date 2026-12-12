@@ -721,8 +721,7 @@ static void ap_draw(float a) {
   if (!ai_enabled()) { text_draw_wrapped(T("Add an AI key in Settings"), PAD + 4, fy + 20, w, 3, F_BODY, 500, TXT2, 0, ALIGN_START, 36); return; }
   /* the box: ask in your own words */
   AP.ed.s = AP.q; AP.ed.cap = sizeof AP.q; AP.ed.focused = AP.editing; if ((int)strlen(AP.q) != AP.ed.len) ted_reset(&AP.ed);
-  ted_field(&AP.ed, PAD, fy, w - 92, 64, F_BODY, 500, TXT, T("Ask in your own words\u2026"), TXT3, AP.editing, 0);
-  hit_act(PAD, fy, w - 92, 64, ap_field, 0, 0);
+  if (ted_field(&AP.ed, PAD, fy, w - 92, 64, F_BODY, 500, TXT, T("Ask in your own words\u2026"), TXT3, AP.editing, 0)) ap_field(0, 0);
   { float bx = PAD + w - 84, pk = press_k(bx, fy, 84, 64); gfx_scale_push(1 - 0.06f * pk, 1 - 0.06f * pk, bx + 42, fy + 32);
     lglass_accent(bx, fy, 84, 64, 32, 1); icon_draw("ph_chev", bx + 26, fy + 20, 24, ACC_FG); gfx_scale_pop(); hit_act(bx, fy, 84, 64, ap_send, 0, 0); }
   float cy = fy + 84;
