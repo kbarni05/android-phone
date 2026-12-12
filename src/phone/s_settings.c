@@ -863,7 +863,7 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       y += head(y, T("Languages & filtering"));
       grp(y, 4);
       ch_row(y, T("Default subtitles"), NULL, "subsLang", LANGS, N(LANGS), ""); y += RH;
-      { static const Opt SM[] = { { "all", "All subtitles" }, { "forced", "Forced only" } }; ch_row(y, T("Subtitle preference"), NULL, "subsMode", SM, N(SM), "all"); y += RH; }
+      { static const Opt SM[] = { { "smart", "Smart (Forced on matching audio)" }, { "all", "All subtitles" }, { "forced", "Forced only" } }; ch_row(y, T("Subtitle preference"), T("Smart: forced on matching audio, full otherwise"), "subsMode", SM, N(SM), "smart"); y += RH; }
       { static const Opt SF[] = { { "all", "All" }, { "def", "Default language only" }, { "def+eng", "Default + English" }, { "eng", "English" }, { "eng,fre,gre", "English, French, Greek" }, { "eng,spa", "English, Spanish" }, { "eng,ara", "English, Arabic" }, { "eng,heb", "English, Hebrew" }, { "eng,ger", "English, German" }, { "eng,ita", "English, Italian" }, { "eng,por", "English, Portuguese" }, { "eng,tur", "English, Turkish" }, { "eng,dut", "English, Dutch" }, { "eng,pol", "English, Polish" }, { "eng,rum", "English, Romanian" }, { "eng,rus", "English, Russian" } };
         ch_row(y, T("Subtitles shown"), NULL, "subsTrayFilter", SF, N(SF), "all"); y += RH; }
       sw_row(y, T("Clean HI / SDH subtitles"), NULL, "subsStripHi", 0); y = grp_end();
