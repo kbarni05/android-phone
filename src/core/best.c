@@ -419,6 +419,83 @@ void best_facts(const Stream *s, const TvCaps *c, double mbps, double durMin, Be
    speed measured when the setting was switched on: 15% for a direct (debrid) file, a steady line the player buffers
    ahead on (30% kept an 80 GB remux off a 100 Mbit/s TV that measures 90), 60% for a torrent, whose swarm is uneven. The first resolution with such a stream wins (its
    best one); when nothing fits anywhere, the lightest stream at the TV's resolution. */
+static char showCtx[64];
+void best_set_show_ctx(const char *showId) {
+  if (!showId || !*showId) { showCtx[0] = 0; return; }
+  size_t n = strcspn(showId, ":"); if (n >= sizeof showCtx) n = sizeof showCtx - 1;
+  memcpy(showCtx, showId, n); showCtx[n] = 0;
+}
+void best_parse_group(const Stream *s, char *out, size_t cap) {
+  if (!out || !cap) return; out[0] = 0; if (!s) return;
+  char src[256] = "";
+  if (s->filename[0]) snprintf(src, sizeof src, "%s", s->filename);
+  else {
+    const char *p = s->title;
+    while (p && *p) {
+      size_t ln = strcspn(p, "\r\n");
+      if (ln > 8 && (memchr(p, '.', ln) || memchr(p, '-', ln))) { snprintf(src, sizeof src, "%.*s", (int)(ln < 250 ? ln : 250), p); break; }
+      p += ln; while (*p == '\r' || *p == '\n') p++;
+    }
+  }
+  if (!src[0]) return;
+  char *dot = strrchr(src, '.');
+  if (dot && (!strcasecmp(dot, ".mkv") || !strcasecmp(dot, ".mp4") || !strcasecmp(dot, ".avi") || !strcasecmp(dot, ".ts") || !strcasecmp(dot, ".m2ts"))) *dot = 0;
+  size_t l = strlen(src);
+  while (l > 0 && (src[l - 1] == ' ' || src[l - 1] == '\t' || src[l - 1] == ']' || src[l - 1] == ')')) {
+    if (src[l - 1] == ']') { char *o = strrchr(src, '['); if (o && o > src) { l = (size_t)(o - src); src[l] = 0; continue; } }
+    if (src[l - 1] == ')') { char *o = strrchr(src, '('); if (o && o > src) { l = (size_t)(o - src); src[l] = 0; continue; } }
+    src[--l] = 0;
+  }
+  char *dash = strrchr(src, '-');
+  if (!dash || !dash[1]) return;
+  char g[32] = ""; size_t k = 0;
+  for (const char *q = dash + 1; *q && k + 1 < sizeof g; q++) {
+    if (isalnum((unsigned char)*q) || *q == '_') g[k++] = *q; else break;
+  }
+  g[k] = 0;
+  if (k < 2 || k > 20) return;
+  static const char *const SKIP[] = { "dl", "rip", "hd", "hdr", "hdr10", "dv", "dovi", "ddp", "eac3", "ac3", "aac", "dts", "ma", "atmos", "x264", "x265", "h264", "h265", "hevc", "avc", "av1", "10bit", "8bit", "web", "bluray", "remux", "bdrip", "webrip", "hun", "eng", "dub", "sub", "multi", "dual", NULL };
+  for (int i = 0; SKIP[i]; i++) if (!strcasecmp(g, SKIP[i])) return;
+  snprintf(out, cap, "%s", g);
+}
+#ifndef SB_BEST_PURE
+void best_show_remember(const char *showId, const Stream *s) {
+  if (!showId || !*showId || !s) return;
+  char sid[64]; size_t n = strcspn(showId, ":"); if (n >= sizeof sid) n = sizeof sid - 1;
+  memcpy(sid, showId, n); sid[n] = 0; if (!sid[0]) return;
+  char rg[32] = ""; best_parse_group(s, rg, sizeof rg);
+  int res = best_stream_res(s);
+  int pref = (best_lang_match(s, NULL, 0) & BEST_LM_PREF) ? 1 : 0;
+  if (!rg[0] && !s->addon[0] && !res) return;
+  cJSON *a = store_node("showPrefs"), *root = cJSON_IsObject(a) ? cJSON_Duplicate(a, 1) : cJSON_CreateObject();
+  if (!root) return;
+  cJSON *o = cJSON_GetObjectItemCaseSensitive(root, sid);
+  if (!o) { o = cJSON_CreateObject(); cJSON_AddItemToObject(root, sid, o); }
+  cJSON_DeleteItemFromObjectCaseSensitive(o, "rg"); if (rg[0]) cJSON_AddStringToObject(o, "rg", rg);
+  cJSON_DeleteItemFromObjectCaseSensitive(o, "sa"); if (s->addon[0]) cJSON_AddStringToObject(o, "sa", s->addon);
+  cJSON_DeleteItemFromObjectCaseSensitive(o, "sr"); if (res > 0) { char rb[12]; snprintf(rb, sizeof rb, "%d", res); cJSON_AddStringToObject(o, "sr", rb); }
+  cJSON_DeleteItemFromObjectCaseSensitive(o, "sp"); cJSON_AddStringToObject(o, "sp", pref ? "1" : "0");
+  store_set_node("showPrefs", root);
+  fprintf(stderr, "[best] remembered release for %s: group=%s addon=%s res=%d prefLang=%d\n", sid, rg[0] ? rg : "-", s->addon[0] ? s->addon : "-", res, pref);
+}
+int best_show_affinity(const char *showId, const Stream *s) {
+  if (!showId || !*showId || !s) return 0;
+  char sid[64]; size_t n = strcspn(showId, ":"); if (n >= sizeof sid) n = sizeof sid - 1;
+  memcpy(sid, showId, n); sid[n] = 0;
+  const cJSON *a = store_node("showPrefs"), *o = cJSON_IsObject(a) ? cJSON_GetObjectItemCaseSensitive(a, sid) : NULL;
+  if (!cJSON_IsObject(o)) return 0;
+  const char *wrg = js_str(o, "rg", ""), *wsa = js_str(o, "sa", ""), *wsr = js_str(o, "sr", ""), *wsp = js_str(o, "sp", "");
+  int sc = 0;
+  if (*wrg) { char rg[32] = ""; best_parse_group(s, rg, sizeof rg); if (rg[0] && !strcasecmp(rg, wrg)) sc += 240; }
+  if (*wsa && s->addon[0] && !strcasecmp(s->addon, wsa)) sc += 90;
+  if (!strcmp(wsp, "1") && (best_lang_match(s, NULL, 0) & BEST_LM_PREF)) sc += 85;
+  int wr = atoi(wsr); if (wr > 0 && best_stream_res(s) == wr) sc += 40;
+  return sc;
+}
+#else
+void best_show_remember(const char *showId, const Stream *s) { (void)showId; (void)s; }
+int  best_show_affinity(const char *showId, const Stream *s) { (void)showId; (void)s; return 0; }
+#endif
 const Stream *best_pick(const Stream *const *list, int n, double durMin, const TvCaps *c, double mbps, BestRate *out) {
   if (!c) { c = best_caps(); if (!c) c = &FALLBACK; }
   if (mbps < 0) mbps = best_net_mbps();
@@ -426,6 +503,7 @@ const Stream *best_pick(const Stream *const *list, int n, double durMin, const T
   int mx = c->maxRes ? c->maxRes : 1080;
   BestRate *rs = n > 0 ? malloc(n * sizeof *rs) : NULL; int *tk = n > 0 ? malloc(n * sizeof *tk) : NULL, m = 0;
   for (int i = 0; i < n; i++) { int res = 0; int ok = list[i] && list[i]->url[0] && rate(list[i], c, mbps, durMin, &rs[m], &res);
+    if (ok && showCtx[0]) rs[m].sc += best_show_affinity(showCtx, list[i]);
     if (getenv("SB_BESTLOG") && list[i]) { char t[300]; best_stream_info(list[i], t, sizeof t); for (char *q = t; *q; q++) if (*q == '\n') *q = ' '; fprintf(stderr, "[bestlog] %s %s | %.170s%s\n", list[i]->p2p ? "p2p" : "direct", ok ? "ok" : "out", t, ok ? "" : ""); if (ok) fprintf(stderr, "[bestlog]   need %.1f cap %.1f mute %d sc %.0f res %d\n", rs[m].need, rs[m].cap, rs[m].mute, rs[m].sc, res); }
 #ifdef SB_PHONE
     if (!ok) continue; { int pr = panel_res(); tk[m++] = res >= pr ? 0 : res ? 1 + (pr - res) : 1 + pr; } } /* a phone: its panel's resolution and above in the first tier, the score choosing among them */
@@ -769,7 +847,7 @@ static void decide(int force) {
   BestRate r; double mb = best_net_mbps(); if (F.ceil > 0 && (mb <= 0 || mb > F.ceil)) mb = F.ceil; TvCaps lc; const TvCaps *cp = NULL; if (limRes > 0 || limHdr >= 0) { const TvCaps *bc = best_caps(); lc = bc ? *bc : FALLBACK; if (limRes > 0 && (!lc.maxRes || limRes < lc.maxRes)) lc.maxRes = limRes; if (limHdr >= 0) lc.hdr = limHdr && lc.hdr; cp = &lc; } /* a download's own limits */
   { char au[16]; best_audio_for(F.type, F.vid, au, sizeof au); { char p[16]; if (best_pref_lang_code(p, sizeof p)[0]) snprintf(au, sizeof au, "%s", p); } best_set_langs(au, store_get("subsLang", "")); } /* (asked again as it decides: a title's own language, asked for as the choice began, is in by now) */
   fprintf(stderr, "[best] choosing after %.1f s, %d addon(s) still answering\n", el, F.wait > 0 ? F.wait : 0);
-  rateDl = fDl; const Stream *b = best_pick(l, nl, F.dur, cp, mb > 0 ? mb : -1, &r); rateDl = 0; free(l); /* (a ceiling: a download's size) */
+  rateDl = fDl; best_set_show_ctx(!strcmp(F.type, "series") ? F.vid : NULL); const Stream *b = best_pick(l, nl, F.dur, cp, mb > 0 ? mb : -1, &r); best_set_show_ctx(NULL); rateDl = 0; free(l); /* (a ceiling: a download's size) */
   if (!b) { if (!F.done) return; /* every addon heard first (each times out at 45 s): a slow one may be the only one with streams */ F.fin = 1; BestDoneCb cb = F.cb; void *ud = F.ud; fprintf(stderr, "[best] nothing suits this TV (%d streams)\n", F.n); flow_end(); if (cb) cb(NULL, NULL, ud); return; }
   F.fin = 1; char info[2048]; best_stream_info(b, info, sizeof info); if (strlen(info) > 160) info[160] = 0; fprintf(stderr, "[best] %s | %s\n", r.sum, info);
   if (F.status) F.status(r.sum, F.ud);
