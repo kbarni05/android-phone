@@ -27,6 +27,7 @@
 #include "screens/player.h"
 #include "core/rating.h"
 #include "core/credits.h"
+#include "core/tmdb.h"
 #include "core/parental.h"
 #include "core/best.h"
 #include "core/video.h"
@@ -785,7 +786,8 @@ static float xray_panel_draw(float x, float y, float w, float lt) {
   int nNm = nm && *nm ? text_wrap_count(nm, w - 56, 2, tPx, 800, -0.2f) : 0;
   int nDesc = desc[0] ? text_wrap_count(desc, w - 56, 8, dPx, 500, 0) : 0;
   int hasMeta = rating[0] || runtime[0] || genres[0];
-  float cardH = 26 + nNm * tLh + (epLine[0] ? text_line_height(epPx) + 10 : 0) + (hasMeta ? 52 : 0) + (nDesc ? 12 + nDesc * dLh : 0) + 26;
+  Item curIt; char curVid[SB_VID]; const Stream *curSt; int stgX = player_now(&curIt, curVid, sizeof curVid, &curSt) ? tmdb_stingers(curIt.type, curIt.id) : 0;
+  float cardH = 26 + nNm * tLh + (epLine[0] ? text_line_height(epPx) + 10 : 0) + (hasMeta ? 52 : 0) + (stgX > 0 ? 50 : 0) + (nDesc ? 12 + nDesc * dLh : 0) + 26;
   if (y + cardH > lt - 20 && y < SB_H) {
     gfx_rrect(x, y, w, cardH, 24, WHITE_A(10));
     gfx_rrect_v(x, y, w, cardH, 24, WHITE_A(10), WHITE_A(0));
@@ -818,6 +820,15 @@ static float xray_panel_draw(float x, float y, float w, float lt) {
         gfx_ring(mx, cy, gw2, ph2, ph2 / 2, 1, WHITE_A(22));
         text_draw(genres, mx + 13, cy + ph2 / 2 - text_line_height(mPx) / 2.0f, mPx, 600, WHITE_A(195), 0, gw2 - 26, ALIGN_START);
       }
+      cy += 50;
+    }
+    if (stgX > 0) {
+      const char *sl = stgX == 3 ? T("Mid & Post-credits scenes") : stgX == 2 ? T("Post-credits scene") : T("Mid-credits scene");
+      float sw = fminf(20 + 10 + text_width(sl, mPx, 800, 0) + 32, w - 56), sh = 38;
+      gfx_rrect(x + 28, cy, sw, sh, sh / 2, RGBA(245, 185, 40, 34));
+      gfx_ring(x + 28, cy, sw, sh, sh / 2, 1.1f, RGBA(248, 200, 62, 145));
+      icon_draw("star", x + 40, cy + sh / 2 - 10, 20, RGB(0xfb, 0xc7, 0x3b));
+      text_draw(sl, x + 66, cy + sh / 2 - text_line_height(mPx) / 2.0f, mPx, 800, RGB(0xfd, 0xd8, 0x62), 0, sw - 46, ALIGN_LEFT);
       cy += 50;
     }
     if (nDesc) text_draw_wrapped(desc, x + 28, cy + 4, w - 56, 8, dPx, 500, WHITE_A(218), 0, ALIGN_START, dLh);
@@ -1135,6 +1146,9 @@ static void notice_draw(float osd) {
   gfx_opacity_pop(); gfx_scale_pop();
 }
 /* ---- the frame ---- */
+#undef TOPY
+#undef TOPR
+#undef DLX
 #define TOPY 74.0f
 #define TOPR 48.0f
 #define LOCKX (SB_W - 216)
@@ -1215,6 +1229,35 @@ static void marks_credits_draw(float osd) {
   if (pi >= 0) { float u = clampf((t - 0.3f) / 0.3f, 0, 1), e = 1 - (1 - u) * (1 - u); gfx_opacity_push(e); /* (its word slides in) */
     text_draw(word, x + pad + d + 16 + (1 - e) * 18, y + h / 2 - text_line_height(28) / 2.0f, 28, 800, WHITE_A(245), 0, 0, ALIGN_LEFT); gfx_opacity_pop(); }
   gfx_clip_pop(); gfx_opacity_pop(); }
+/* #2 Post-Credit Scene Alert (Android Phone): amber-gold Liquid Glass pill at credits / final 12% */
+static void stinger_alert_draw(float osd) {
+  static Tween sA; Item it; char v[SB_VID]; const Stream *st;
+  if (!player_now(&it, v, sizeof v, &st) || player_is_trailer() || !it.id[0]) { tween_set(&sA, 0); return; }
+  int stg = tmdb_stingers(it.type, it.id);
+  double d0 = player_dur(), t0 = player_time();
+  extern int player_credits_now(void);
+  int want = stg > 0 && !panel && !locked && (player_credits_now() || (d0 > 300.0 && t0 >= d0 * 0.88 && t0 < d0 - 1.0));
+  tween_to(&sA, want ? 1 : 0, want ? 0.32f : 0.4f, EASE_WEB); tween_tick(&sA, phDt);
+  if (stg <= 0 || sA.v <= 0.01f) return;
+  const char *stLbl = stg == 3 ? T("Mid & Post-credits scenes") : stg == 2 ? T("Post-credits scene") : T("Mid-credits scene");
+  const char *stSub = T("Stay watching — extra scene ahead");
+  float sw = fmaxf(text_width(stLbl, 27, 800, 0), text_width(stSub, 21, 500, 0)) + 104.0f;
+  if (sw > SB_W - 80.0f) sw = SB_W - 80.0f;
+  float sh = 92.0f;
+  float y = (SB_H - 44.0f - sh) + (barY() - 78.0f - sh - (SB_H - 44.0f - sh)) * osd;
+  if (promptN > 0) y -= 100.0f;
+  if (markN > 0) y -= 100.0f;
+  float x = SB_W - 40.0f - sw + (1.0f - sA.v) * 90.0f;
+  gfx_opacity_push(sA.v);
+  gfx_shadow(x, y + 8, sw, sh, 24, 28, RGBA(245, 178, 42, 72));
+  pglass(x, y, sw, sh, 24, RGBA(28, 22, 12, 220), RGBA(22, 16, 10, 236), 1, 0);
+  gfx_ring(x, y, sw, sh, 24, 1.8f, RGBA(251, 191, 36, 210));
+  gfx_circle(x + 40, y + sh * 0.5f, 18, RGBA(251, 191, 36, 48));
+  text_draw("\xe2\x98\x85", x + 40, y + sh * 0.5f - text_line_height(26) * 0.5f - 1, 26, 800, RGB(251, 191, 36), 0, 0, ALIGN_CENTER);
+  text_draw(stLbl, x + 72, y + 16, 27, 800, RGB(254, 240, 180), 0, sw - 88, ALIGN_LEFT);
+  text_draw(stSub, x + 72, y + 52, 21, 500, WHITE_A(212), 0, sw - 88, ALIGN_LEFT);
+  gfx_opacity_pop();
+}
 void phone_player_draw(void) {
   nhit = 0; nholds = 0; { static char last[16]; const char *m = player_aspect(); if (strcmp(m, last)) { snprintf(last, sizeof last, "%s", m); void video_size_mode(const char *mode); video_size_mode(m); } } /* the picture's size: libVLC's own scaling */ int play = !player_paused() || seekHeld; /* (a seek holding the film: it plays on after) */
   { extern int player_failed(void); int lv = player_live();
@@ -1422,7 +1465,7 @@ void phone_player_draw(void) {
   { int landing = G.mode == 4 || G.mode == 1 || app_now() - seekAt < 0.6 || (heldT >= 0 && fabs(player_time() - heldT) > 1.5); /* chosen, sent, or the film not there yet */
     if (seekHeld && !landing && !player_waiting_picture()) { seekHeld = 0; video_play(); }
     if (!landing && !seekHeld) tween_to(&seekDim, 0, 0.3f, EASE_CSS_EASE); tween_tick(&seekDim, phDt); }
-  prompt_draw(locked ? 0 : uiA.v * (1 - panA.v)); marks_credits_draw(locked ? 0 : uiA.v * (1 - panA.v)); notice_draw(locked ? 0 : uiA.v * (1 - panA.v)); panel_draw(); delay_card(); pos_card();
+  prompt_draw(locked ? 0 : uiA.v * (1 - panA.v)); marks_credits_draw(locked ? 0 : uiA.v * (1 - panA.v)); stinger_alert_draw(locked ? 0 : uiA.v * (1 - panA.v)); notice_draw(locked ? 0 : uiA.v * (1 - panA.v)); panel_draw(); delay_card(); pos_card();
   if (G.on && G.mode == 5 && infoRow < 0 && hypotf(G.x - G.x0, G.y - G.y0) < 20) { int onRow = 0; for (int i = 0; i < nholds; i++) if (G.x0 >= holds[i].x && G.x0 < holds[i].x + holds[i].w && G.y0 >= holds[i].y && G.y0 < holds[i].y + holds[i].h) onRow = 1; if (onRow && app_now() - downAt < 0.45) ph_hold_feel((float)((app_now() - downAt - 0.08) / 0.37)); }
   if (G.on && G.mode == 5 && infoRow < 0 && hypotf(G.x - G.x0, G.y - G.y0) < 20 && app_now() - downAt > 0.45) /* a stream held: its details */
     for (int i = nholds - 1; i >= 0; i--) if (G.x0 >= holds[i].x && G.x0 < holds[i].x + holds[i].w && G.y0 >= holds[i].y && G.y0 < holds[i].y + holds[i].h) { infoRow = holds[i].i; tween_to(&infoA, 1, 0.28f, EASE_WEB); G.mode = 8; pplat_haptic_k(HK_POP, 1); dragV->drag = 0; dragV->vel = 0; break; }

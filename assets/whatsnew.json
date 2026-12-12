@@ -1,15 +1,20 @@
 {
-  "version": "1.2.30",
+  "version": "1.2.31",
   "items": [
     {
-      "icon": "st_look",
-      "title": "Physical Liquid Glass Optics",
-      "text": "Upgraded OpenGL Liquid Glass shaders with curved SDF bevel refraction, RGB chromatic prism dispersion, Fresnel rim reflectance, and dual-light specular highlights."
+      "icon": "star",
+      "title": "Post-Credit Scene Alert & Auto-Next Guard",
+      "text": "Detects mid- and post-credits scenes from TMDB, displays a glowing alert during credits and inside X-Ray Overview, and pauses auto-advance so bonus scenes are never skipped."
     },
     {
-      "icon": "st_down",
-      "title": "Custom Download Groups & Reordering",
-      "text": "Manually stack any downloaded movies or episodes into custom groups (independently of Library or Collections) via Select › Group or long-press, and reorder both groups and individual items with ↑ / ↓ controls."
+      "icon": "p_src",
+      "title": "Binge Release Affinity (Same Release)",
+      "text": "Remembers your preferred release group, addon, resolution, and language per series — sorting matching streams to the top with a Same release badge for seamless binge watching."
+    },
+    {
+      "icon": "lib_new",
+      "title": "Upcoming Episode Calendar in Library",
+      "text": "New Upcoming tab in Library groups episodes airing today, just aired, tomorrow, this week, and next week with poster cards, episode details, and live countdown badges."
     },
     "And much more."
   ],

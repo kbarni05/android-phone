@@ -19,15 +19,75 @@
 /* ---- Library ---- */
 /* the same as the TV's: All, Movies, Series, In progress, Watched, Not watched (each with its count), four orders
    (recently added, recently watched, A-Z, newest), then Downloads: what is kept on the phone */
-#define LNF 9
-static const char *LF_LB[LNF] = { "All", "Movies", "Series", "In progress", "Watched", "Not watched", "Collections", "\xe2\x89\xa4 90m", "\xe2\x89\xa4 120m" };
-static const int LF_ORD[LNF] = { 0, 5, 7, 8, 1, 2, 3, 4, 6 }; /* All, Not watched, <=90m, <=120m, Movies, Series, In progress, Watched, Collections */
+#define LNF 10
+static const char *LF_LB[LNF] = { "All", "Movies", "Series", "In progress", "Watched", "Not watched", "Collections", "\xe2\x89\xa4 90m", "\xe2\x89\xa4 120m", "Upcoming" };
+static const int LF_ORD[LNF] = { 0, 9, 5, 7, 8, 1, 2, 3, 4, 6 }; /* All, Upcoming, Not watched, <=90m, <=120m, Movies, Series, In progress, Watched, Collections */
 static void lib_filter(int a, int b);
 static void lib_pick(int pos, int b) { lib_filter(LF_ORD[pos], b); }
 static const char *LS_KEY[4] = { "added", "watched", "az", "year" };
 static const char *LS_LB[4] = { "Recently added", "Recently watched", "A\xe2\x80\x93Z", "Newest" };
-typedef struct { Item it; double added, seen; int year, cw, done; } LibIt;
-static struct { LibIt *all; int nall; ItemList shown; unsigned lib; int filter, fi, counts[LNF]; Scroll v; Timer1 sw; int swDir; char lbl[LNF][64]; } L;
+typedef struct { Item it; double added, seen; int year, cw, done; int upHas, upDay, upS, upE; char upTitle[96]; } LibIt;
+static struct { LibIt *all; int nall; ItemList shown; int *upIdx; int nUp; unsigned lib; int filter, fi, counts[LNF]; Scroll v; Timer1 sw; int swDir; char lbl[LNF][64]; } L;
+static int up_order(int d) { return d == 0 ? 0 : d < 0 ? -d : d + 2; }
+static int up_bucket(int d) { return d == 0 ? 0 : d < 0 ? 1 : d == 1 ? 2 : d <= 7 ? 3 : 4; }
+static void up_fmt_day(int d, char *out, size_t cap) {
+  if (d == 0) snprintf(out, cap, "%s", T("Today"));
+  else if (d == -1) snprintf(out, cap, "%s", T("Yesterday"));
+  else if (d < -1) snprintf(out, cap, "%s", T("Just aired"));
+  else if (d == 1) snprintf(out, cap, "%s", T("Tomorrow"));
+  else { char n[16]; snprintf(n, sizeof n, "%d", d); snprintf(out, cap, "%s", T1("In {n}d", "n", n)); }
+}
+static void scan_upcoming(LibIt *o, time_t today_t) {
+  o->upHas = 0; o->upDay = 999; o->upS = o->upE = 0; o->upTitle[0] = 0;
+  if (strcmp(o->it.type, "series")) return;
+  const cJSON *m = sb_meta_cached("series", o->it.id); if (!m) return;
+  const cJSON *vids = js_arr(m, "videos"); if (!vids) return;
+  int bestOrd = 9999;
+  const cJSON *v;
+  cJSON_ArrayForEach(v, vids) {
+    const cJSON *se = cJSON_GetObjectItemCaseSensitive(v, "season");
+    const cJSON *ep = cJSON_GetObjectItemCaseSensitive(v, "episode");
+    int s = cJSON_IsNumber(se) ? (int)se->valuedouble : 0;
+    int e = cJSON_IsNumber(ep) ? (int)ep->valuedouble : 0;
+    if (s <= 0 || e <= 0) continue;
+    const char *rel = js_str(v, "released", "");
+    if (!rel[0]) rel = js_str(v, "firstAired", "");
+    if (strlen(rel) < 10) continue;
+    int yr = 0, mo = 0, da = 0;
+    if (sscanf(rel, "%d-%d-%d", &yr, &mo, &da) != 3 || yr < 1970 || mo < 1 || mo > 12 || da < 1 || da > 31) continue;
+    struct tm et; memset(&et, 0, sizeof et); et.tm_year = yr - 1900; et.tm_mon = mo - 1; et.tm_mday = da;
+    time_t ep_t = timegm(&et);
+    int dd = (int)floor((double)(ep_t - today_t) / 86400.0);
+    if (dd < -2 || dd > 14) continue;
+    int ord = up_order(dd);
+    if (!o->upHas || ord < bestOrd || (ord == bestOrd && (s < o->upS || (s == o->upS && e < o->upE)))) {
+      bestOrd = ord; o->upHas = 1; o->upDay = dd; o->upS = s; o->upE = e;
+      const char *tn = js_str(v, "name", ""); if (!tn[0]) tn = js_str(v, "title", "");
+      snprintf(o->upTitle, sizeof o->upTitle, "%s", tn);
+    }
+  }
+}
+static int up_dirty;
+static void on_up_meta(cJSON *m, void *ud) { (void)ud; if (m) up_dirty = 1; }
+static void up_warm_metas(void) {
+  static char asked[64][SB_ID]; static int nAsked;
+  int req = 0;
+  for (int j = 0; j < L.nall && req < 8; j++) {
+    const LibIt *o = &L.all[j];
+    if (strcmp(o->it.type, "series") || sb_meta_cached("series", o->it.id)) continue;
+    int seen = 0; for (int i = 0; i < nAsked; i++) if (!strcmp(asked[i], o->it.id)) { seen = 1; break; }
+    if (seen) continue;
+    if (nAsked < 64) snprintf(asked[nAsked++], SB_ID, "%s", o->it.id);
+    sb_meta("series", o->it.id, on_up_meta, NULL); req++;
+  }
+}
+static int up_cmp_idx(const void *a, const void *b) {
+  const LibIt *x = &L.all[*(const int *)a], *y = &L.all[*(const int *)b];
+  int ox = up_order(x->upDay), oy = up_order(y->upDay);
+  if (ox != oy) return ox - oy;
+  return strcasecmp(x->it.name, y->it.name);
+}
+static void up_open_act(int i, int b) { (void)b; if (i >= 0 && i < L.nUp) app_open_item(&L.all[L.upIdx[i]].it); }
 static double iso_ms(const cJSON *v) {
   if (cJSON_IsNumber(v)) return v->valuedouble;
   if (cJSON_IsString(v) && v->valuestring) { struct tm tm; memset(&tm, 0, sizeof tm); int ms = 0;
@@ -40,6 +100,7 @@ static int lpass(const LibIt *o, int f) {
     case 0: return 1; case 1: return !strcmp(o->it.type, "movie"); case 2: return !strcmp(o->it.type, "series");
     case 3: return o->cw; case 4: return o->done; case 5: return !o->done && !o->cw;
     case 7: case 8: { const cJSON *m = sb_meta_cached(o->it.type, o->it.id); int rt = m ? atoi(js_str(m, "runtime", "0")) : 0; return rt > 0 && rt <= (f == 7 ? 90 : 120); }
+    case 9: return o->upHas;
     default: return 0; } }
 /* the collections the Library's titles are in: one card each (its poster, its name), once its details are in and it
    has two titles or more; made again whenever more is known (as the TV's) */
@@ -59,8 +120,9 @@ static int lcmp(const void *a, const void *b) { const LibIt *x = a, *y = b; doub
   if (g_lsk == 1 && (d = y->seen - x->seen) != 0) return d > 0 ? 1 : -1;
   d = y->added - x->added; return d > 0 ? 1 : d < 0 ? -1 : 0; }
 static void lib_build(void) {
-  free(L.all); L.all = NULL; L.nall = 0; L.lib = lib_version(); cJSON *lib = store_node("lib");
+  free(L.all); L.all = NULL; L.nall = 0; free(L.upIdx); L.upIdx = NULL; L.nUp = 0; L.lib = lib_version(); cJSON *lib = store_node("lib");
   int cap = cJSON_IsObject(lib) ? cJSON_GetArraySize(lib) : 0; L.all = calloc(cap ? cap : 1, sizeof *L.all); const cJSON *x;
+  time_t now_t = time(NULL); struct tm ut; memset(&ut, 0, sizeof ut); gmtime_r(&now_t, &ut); ut.tm_hour = ut.tm_min = ut.tm_sec = 0; time_t today_t = timegm(&ut);
   if (cap) cJSON_ArrayForEach(x, lib) {
     if (js_bool(x, "removed", 0) || !js_str(x, "name", "")[0]) continue;
     LibIt *o = &L.all[L.nall++]; Item *it = &o->it; const cJSON *st = js_obj(x, "state");
@@ -71,12 +133,64 @@ static void lib_build(void) {
     o->year = atoi(js_str(x, "year", "")); if (!o->year) o->year = atoi(js_str(x, "releaseInfo", ""));
     o->added = iso_ms(cJSON_GetObjectItemCaseSensitive(x, "_ctime")); if (!o->added) o->added = iso_ms(cJSON_GetObjectItemCaseSensitive(x, "_mtime"));
     o->seen = iso_ms(cJSON_GetObjectItemCaseSensitive(st, "lastWatched"));
-    CwInfo ci; o->cw = lib_cw_info(it, &ci) && ci.pct > 0.01f; if (o->cw) { it->progress = ci.pct; it->left = ci.leftMin; } o->done = lib_item_watched(it); }
+    CwInfo ci; o->cw = lib_cw_info(it, &ci) && ci.pct > 0.01f; if (o->cw) { it->progress = ci.pct; it->left = ci.leftMin; } o->done = lib_item_watched(it);
+    scan_upcoming(o, today_t); }
   g_lsk = lib_sort_key(); qsort(L.all, L.nall, sizeof *L.all, lcmp);
   for (int f = 0; f < LNF; f++) { L.counts[f] = 0; for (int j = 0; j < L.nall; j++) if (lpass(&L.all[j], f)) L.counts[f]++; }
+  L.upIdx = calloc(L.nall ? L.nall : 1, sizeof *L.upIdx);
+  for (int j = 0; j < L.nall; j++) if (L.all[j].upHas) L.upIdx[L.nUp++] = j;
+  if (L.nUp > 1) qsort(L.upIdx, L.nUp, sizeof *L.upIdx, up_cmp_idx);
   itemlist_clear(&L.shown); L.shown.items = calloc(L.nall ? L.nall : 1, sizeof(Item)); L.shown.n = 0;
-  for (int j = 0; j < L.nall; j++) if (lpass(&L.all[j], L.filter)) L.shown.items[L.shown.n++] = L.all[j].it;
+  if (L.filter == 9) { for (int j = 0; j < L.nUp; j++) L.shown.items[L.shown.n++] = L.all[L.upIdx[j]].it; }
+  else { for (int j = 0; j < L.nall; j++) if (lpass(&L.all[j], L.filter)) L.shown.items[L.shown.n++] = L.all[j].it; }
   lcVer = ~0u; lib_colls(); /* (the collections: their own cards) */
+  up_warm_metas();
+}
+static float lib_draw_upcoming(float y) {
+  static const char *const GRP[5] = { "Today", "Just aired", "Tomorrow", "This week", "Next week" };
+  float startY = y, cw = SB_W - 2 * PAD;
+  int lastB = -1;
+  for (int i = 0; i < L.nUp; i++) {
+    const LibIt *o = &L.all[L.upIdx[i]];
+    int b = up_bucket(o->upDay);
+    if (b != lastB) {
+      if (lastB >= 0) y += 14;
+      text_draw(T(GRP[b]), PAD + 6, y, F_SMALL, 800, ACC2, 0.4f, cw, ALIGN_START);
+      y += text_line_height(F_SMALL) + 12;
+      lastB = b;
+    }
+    float ch = 148;
+    if (y + ch > -80 && y < SB_H + 80) {
+      float pk = press_k(PAD, y, cw, ch), sc = 1 - 0.025f * pk;
+      gfx_scale_push(sc, sc, PAD + cw / 2, y + ch / 2);
+      uint32_t dot = o->upDay == 0 ? RGB(0x22, 0xd3, 0x8e) : o->upDay < 0 ? RGB(0x38, 0xbd, 0xf8) : o->upDay == 1 ? RGB(0xfb, 0xbf, 0x24) : o->upDay <= 7 ? RGB(0x60, 0xa5, 0xfa) : RGB(0xa7, 0x8b, 0xfa);
+      gfx_rrect(PAD, y, cw, ch, 26, WHITE_A(pk > 0 ? (int)(16 + 18 * pk) : 12));
+      gfx_ring(PAD, y, cw, ch, 26, 1.1f, col_alpha(dot, o->upDay <= 1 ? 0.42f : 0.22f));
+      char pu[512]; const char *psrc = sb_poster_of(&o->it, pu, sizeof pu);
+      float px = PAD + 14, py = y + 12, pw = 84, ph = 124;
+      GLuint tex = psrc && *psrc ? img_get_shaped(psrc, (int)pw, (int)ph, 16, 0) : 0;
+      if (tex) ph_picture(tex, px, py, pw, ph, 16, WHITE_A(255));
+      else gfx_rrect(px, py, pw, ph, 16, WHITE_A(18));
+      char ds[32]; up_fmt_day(o->upDay, ds, sizeof ds);
+      float bw = text_width(ds, F_TINY, 800, 0) + 34, bh = 40;
+      float bx = PAD + cw - 16 - bw, by = y + (ch - bh) / 2.0f;
+      gfx_rrect(bx, by, bw, bh, bh / 2, col_alpha(dot, 0.18f));
+      gfx_ring(bx, by, bw, bh, bh / 2, 1.1f, col_alpha(dot, 0.65f));
+      text_draw(ds, bx + bw / 2, by + (bh - text_line_height(F_TINY)) / 2.0f, F_TINY, 800, dot, 0, bw - 12, ALIGN_CENTER);
+      float tx = px + pw + 18, tw = bx - tx - 14;
+      if (tw > 80) {
+        text_draw(o->it.name, tx, y + 32, F_BODY, 800, TXT, -0.2f, tw, ALIGN_START);
+        char epLine[160];
+        if (o->upTitle[0]) snprintf(epLine, sizeof epLine, "S%02d\xc2\xb7" "E%02d  \xc2\xb7  %s", o->upS, o->upE, o->upTitle);
+        else snprintf(epLine, sizeof epLine, "S%02d\xc2\xb7" "E%02d", o->upS, o->upE);
+        text_draw(epLine, tx, y + 32 + text_line_height(F_BODY) + 10, F_SMALL, 600, TXT2, 0, tw, ALIGN_START);
+      }
+      gfx_scale_pop();
+      hit_act(PAD, y, cw, ch, up_open_act, i, 0);
+    }
+    y += ch + 14;
+  }
+  return y - startY;
 }
 static int lf_pos(int f) { for (int p = 0; p < LNF; p++) if (LF_ORD[p] == f) return p; return 0; }
 static void lib_filter(int a, int b) { (void)b; if (a == L.filter) return; L.swDir = lf_pos(a) > lf_pos(L.filter) ? 1 : -1; /* (from the chip's side as shown) */ L.filter = a; L.v.pos = 0; lib_build(); timer_start(&L.sw, 0.34f); } /* the grid slides in from the chip's side */
@@ -84,7 +198,7 @@ static void sort_pick(int i) { if (i < 0 || i > 3) return; store_set("libSort", 
 static void sort_act(int a, int b) { (void)a; (void)b; const char *o[4]; for (int i = 0; i < 4; i++) o[i] = T(LS_LB[i]); choices_open(T("Order"), o, 4, lib_sort_key(), sort_pick); }
 static void lib_focus(int a, int i) { (void)a; L.fi = i; if (i >= 0 && i < L.shown.n) { accent_tint_fetch(L.shown.items[i].id, L.shown.items[i].poster, L.shown.items[i].logo); ph_logo_ahead(&L.shown.items[i]); } }
 static void lib_enter(const void *p) { (void)p; bg_clear(); extern int app_entered_by_swipe; if (!app_entered_by_swipe || !L.all || L.lib != lib_version()) lib_build(); L.sw.on = 0; } /* (swiped to: already built and on screen as it is) */
-static void lib_tick(float dt) { timer_tick(&L.sw, dt); if (L.lib != lib_version()) lib_build(); else if (L.all) lib_colls(); }
+static void lib_tick(float dt) { timer_tick(&L.sw, dt); if (L.lib != lib_version() || up_dirty) { up_dirty = 0; lib_build(); } else if (L.all) lib_colls(); }
 static void lib_draw(void) {
   if (!L.all || L.lib != lib_version()) lib_build(); /* (drawn before it is entered: a page swiped in shows its titles, not an empty grid that fills on landing) */
   ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &L.v, 1); scroll_tick(&L.v);
@@ -93,6 +207,7 @@ static void lib_draw(void) {
   if (0) {}
   else if (!sb_signed_in()) text_draw_wrapped(T("Sign in to keep your Library and where you stopped, the same as on your TV."), PAD, y + 20, SB_W - 2 * PAD, 4, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
   else if (!L.shown.n) text_draw_wrapped(L.nall ? T("Nothing here yet. Try another filter") : T("Your library is empty."), PAD, y + 20, SB_W - 2 * PAD, 3, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
+  else if (L.filter == 9) y += lib_draw_upcoming(y);
   else y += poster_grid(&L.shown, y, lib_focus, 0, L.fi);
   gfx_offset_pop(); gfx_opacity_pop();
   L.v.max = y + L.v.pos - (SB_H - INS_B - BAR_H - ctx_room()) + 30;
@@ -108,7 +223,9 @@ static void lib_draw(void) {
       text_draw(T("Library"), libNameX, ty + (text_line_height((int)px) - text_line_height((int)fp)) / 2.0f, (int)fp, 900, TXT, -1.0f + 0.6f * k, mw, ALIGN_CENTER); } /* (clear of the order button beside it, in every language) */
     /* the order: a pill with the count under the name (or live finish time for <=90m / <=120m); scrolled, it gathers into a round button at the top right */
     char n[16], line[120]; snprintf(n, sizeof n, "%d", L.counts[L.filter]);
-    if (L.filter == 7 || L.filter == 8) {
+    if (L.filter == 9) {
+      snprintf(line, sizeof line, "%s  \xc2\xb7  %s", T1("{n} titles", "n", n), T("Next 14 days"));
+    } else if (L.filter == 7 || L.filter == 8) {
       int mins = L.filter == 7 ? 90 : 120; time_t et = time(NULL) + mins * 60; struct tm *lt = localtime(&et);
       snprintf(line, sizeof line, "%s  \xc2\xb7  %s %02d:%02d", T1("{n} titles", "n", n), T("Ends by"), lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0);
     } else snprintf(line, sizeof line, "%s  \xc2\xb7  %s", T1("{n} titles", "n", n), T(LS_LB[lib_sort_key()]));

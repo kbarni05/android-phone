@@ -174,16 +174,20 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
   gfx_clip_push(0, top, SB_W, bot - top); ph_drag(0, top, SB_W, bot - top, &S.v, 1); scroll_tick(&S.v);
   gfx_offset_push(dir * 80 * (1 - listA.v), 0); gfx_opacity_push(0.15f + 0.85f * listA.v);
   float ry = top - S.v.pos; int shown = 0, newN = 0; const char *want = S.only >= 0 && S.only < S.na ? S.addons[S.only] : ""; double now = app_now();
-  int ord[MAXS], nord = 0;
-  for (int pass = 0; pass < 2; pass++) {
-    if (S.only == -2 && pass == 1) break;
+  int ord[MAXS], nord = 0, isSeries = !strcmp(S.it.type, "series");
+  int sameRel[MAXS];
+  for (int i = 0; i < S.n; i++) sameRel[i] = isSeries && best_show_affinity(S.it.id, &S.s[i]) >= 200;
+  for (int pass = 0; pass < 3; pass++) {
+    if (S.only == -2 && pass == 2) break;
     for (int i = 0; i < S.n; i++) {
       if (S.only >= 0 && strcmp(S.s[i].addon, want) != 0) continue;
       if (S.only == -3 && resCache[i] < 2160) continue;
       if (S.only == -4 && resCache[i] != 1080) continue;
       if (S.only == -5 && !cacCache[i]) continue;
       int isPref = (lmCache[i] & BEST_LM_PREF) != 0;
-      if (pass == 0 ? !isPref : isPref) continue;
+      int bucket = sameRel[i] ? 0 : isPref ? 1 : 2;
+      if (S.only == -2 && !isPref) continue;
+      if (bucket != pass) continue;
       ord[nord++] = i;
     }
   }
@@ -266,6 +270,7 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
         if (hdr[0]) x += draw_spec_pill(x, y1 + 2, pillMaxX, hdr, RGBA(176, 98, 255, 40), RGBA(210, 152, 255, 135), RGB(0xdc, 0xb0, 0xff));
         if (aud[0]) x += draw_spec_pill(x, y1 + 2, pillMaxX, aud, RGBA(52, 196, 220, 34), RGBA(110, 224, 242, 120), RGB(0x8e, 0xe8, 0xf8));
         if (lbdg[0]) x += draw_spec_pill(x, y1 + 2, pillMaxX, lbdg, isPref ? RGBA(34, 198, 138, 64) : WHITE_A(22), isPref ? RGBA(76, 238, 176, 180) : WHITE_A(48), isPref ? RGB(0x74, 0xf8, 0xc8) : WHITE_A(225));
+        if (sameRel[i]) x += draw_spec_pill(x, y1 + 2, pillMaxX, T("Same release"), RGBA(56, 189, 248, 52), RGBA(125, 211, 252, 170), RGB(0x7d, 0xd3, 0xfc));
         if (cacCache[i]) x += draw_spec_pill(x, y1 + 2, pillMaxX, "\xe2\x9a\xa1", RGBA(34, 198, 138, 36), RGBA(76, 238, 176, 125), WHITE_A(245));
         else if (s2->p2p) x += draw_spec_pill(x, y1 + 2, pillMaxX, "P2P", col_alpha(ACC, 0.36f), col_alpha(ACC2, 0.6f), ACC3);
         if (szStr[0]) text_draw(szStr, rx + 22 + iw, y1 + 18 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 800, WHITE_A(235), 0, szW, ALIGN_END);
