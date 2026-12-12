@@ -106,7 +106,23 @@ static float feat_draw(float y) {
     else if (!(logo && *logo) || img_failed(logo)) text_draw_wrapped(hi->name, cx, ly + lh - 108, wide ? tw0 : W - 2 * PAD, 2, F_H1, 800, TXT, -0.6f, al0, 54); /* (the name only when there is no logo) */
     { char g[200]; const char *kind = !strcmp(hi->type, "series") ? T("Series") : T("Film"); snprintf(g, sizeof g, "%s  \xc2\xb7  %s", T("Trending now"), kind); const cJSON *gg; int k = 0; cJSON_ArrayForEach(gg, js_arr(hm, "genres")) if (cJSON_IsString(gg) && k < 2) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  %s", gg->valuestring); k++; }
       text_draw(g, cx, ly + lh + 14, tab ? F_SMALL + 3 : F_SMALL, 600, WHITE_A(205), 0.2f, tw0, al0); }
-    { const char *d = js_str(hm, "description", hi->description); if (d && *d) { if (tab) text_draw_wrapped(d, cx, ly + lh + 14 + 34 + 12, tw0 - 20, 3, F_BODY - 1, 400, WHITE_A(210), 0, al0, 34); else text_draw_wrapped(d, cx, ly + lh + 60, tw0 - 20, 3, F_SMALL + 1, 400, WHITE_A(200), 0, al0, 32); } } /* its story, under it */
+    { const char *d = js_str(hm, "description", hi->description); if (d && *d) {
+      int fsz = tab ? F_BODY - 1 : F_SMALL + 1; float lh0 = tab ? 34.0f : 32.0f, padX = 18.0f, padY = 12.0f;
+      float maxTxW = tw0 - 2 * padX - (wide ? 12.0f : 0.0f);
+      int nl = text_wrap_count(d, maxTxW, 3, fsz, 500, 0); if (nl < 1) nl = 1; if (nl > 3) nl = 3;
+      float boxW = wide ? tw0 : fminf(tw0, nl == 1 ? fmaxf(tw0 * 0.56f, text_width(d, fsz, 500, 0) + padX * 2 + 8.0f) : tw0);
+      float boxH = nl * lh0 + padY * 2 - 2.0f;
+      float bx = wide ? cx : W / 2 - boxW / 2;
+      float by = tab ? (ly + lh + 14 + 34 + 10) : (ly + lh + 52);
+      if (by + boxH > y + hh - 46) by = y + hh - 46 - boxH;
+      gfx_shadow(bx, by + 6, boxW, boxH, 18, 22, BLACK_A(115));
+      gfx_rrect(bx, by, boxW, boxH, 18, RGBA(10, 10, 18, 174));
+      gfx_rrect_v(bx, by, boxW, boxH * 0.50f, 18, WHITE_A(16), WHITE_A(0));
+      gfx_ring(bx, by, boxW, boxH, 18, 1, WHITE_A(34));
+      if (wide) gfx_rrect(bx + 7, by + 11, 3.5f, boxH - 22, 2, col_alpha(ACC2, 0.78f));
+      float txX = wide ? bx + padX + 8.0f : bx + boxW / 2;
+      text_draw_wrapped(d, txX, by + padY, maxTxW, 3, fsz, 500, WHITE_A(242), 0, al0, lh0);
+    } } /* its story, under it inside a frosted container */
     if (i == F.idx) hit_act(0, y + INS_T + 60, W, hh - 120 - INS_T, feat_act, 0, i);
     gfx_offset_pop(); gfx_opacity_pop(); }
   gfx_clip_pop();
