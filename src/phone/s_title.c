@@ -375,8 +375,32 @@ static void draw(void) { ph_fly_ready(&D.it);
     if (best_on()) { const char *hl = T("Plays the best stream. Hold Play to choose one"); float hw = SB_W - 2 * PAD - 36; int nl = text_wrap_count(hl, hw, 2, F_TINY, 600, 0); if (nl < 1) nl = 1; float lh = text_line_height(F_TINY); /* (two lines where a language needs them: never cut) */
       icon_draw("lib_sort", PAD, y - 14, 26, TXT3); text_draw_wrapped(hl, PAD + 36, y - 14 + 13 - lh / 2.0f, hw, 2, F_TINY, 600, TXT3, 0, ALIGN_START, lh); y += 30 + (nl - 1) * lh; } }
   { static Tween da; static unsigned g; if (g != D.gen) { g = D.gen; tween_set(&da, 0); } tween_to(&da, D.it.description[0] ? 1 : 0, 0.4f, EASE_CSS_EASE); tween_tick(&da, phDt);
-    float dw = wide ? SB_W * 0.46f : SB_W - 2 * PAD; int nb = wide ? (ph_tabw() ? 3 : 2) : 4, n = nb; /* (a phone sideways: two lines, a tap opens the rest) */ if (D.it.description[0]) { int full = text_wrap_count(D.it.description, dw, 40, F_BODY, 400, 0); gfx_opacity_push(da.v); n = text_draw_wrapped(D.it.description, PAD, y, dw, D.descOpen ? 40 : nb, F_BODY, 400, WHITE_A(210), 0, ALIGN_START, 34); gfx_opacity_pop(); if (full > nb) hit_act(PAD, y, dw, n * 34, desc_act, 0, 0); if (!D.descOpen && n < nb) n = nb; }
-    y += n * 34 + 18; } /* (four lines' room from the start: the story fades into it) */
+    float dw = wide ? SB_W * 0.48f : SB_W - 2 * PAD; int nb = wide ? (ph_tabw() ? 3 : 2) : 4;
+    if (D.it.description[0]) {
+      float padX = 22.0f, padY = 16.0f, lh0 = 35.0f, txW = dw - padX * 2 - 10.0f;
+      int full = text_wrap_count(D.it.description, txW, 40, F_BODY, 500, 0); if (full < 1) full = 1;
+      int hasMore = full > nb; int lim = D.descOpen ? 40 : nb;
+      int shown = D.descOpen ? full : (full < nb ? full : nb);
+      float footH = hasMore ? 34.0f : 0.0f;
+      float bh = padY * 2 + shown * lh0 + footH;
+      float pk = hasMore ? press_k(PAD, y, dw, bh) : 0;
+      gfx_opacity_push(da.v);
+      gfx_shadow(PAD, y + 6, dw, bh, 22, 24, BLACK_A(115));
+      gfx_rrect(PAD, y, dw, bh, 22, RGBA(10, 10, 18, pk > 0 ? 196 : 178));
+      gfx_rrect_v(PAD, y, dw, bh * 0.46f, 22, WHITE_A(16), WHITE_A(0));
+      gfx_ring(PAD, y, dw, bh, 22, 1, WHITE_A(pk > 0 ? 64 : 36));
+      gfx_rrect(PAD + 8, y + 14, 4, bh - 28, 2, col_alpha(ACC2, 0.80f));
+      text_draw_wrapped(D.it.description, PAD + padX + 8.0f, y + padY, txW, lim, F_BODY, 500, WHITE_A(244), 0, ALIGN_START, lh0);
+      if (hasMore) {
+        const char *ml = D.descOpen ? T("Less") : T("Read more");
+        text_draw(ml, PAD + padX + 8.0f, y + bh - padY - 24.0f, F_TINY + 1, 700, ACC2 | 0xff000000u, 0.2f, txW, ALIGN_START);
+        hit_act(PAD, y, dw, bh, desc_act, 0, 0);
+      }
+      gfx_opacity_pop();
+      y += bh + 22.0f;
+    } else if (!D.gotMeta) {
+      y += nb * 35.0f + 50.0f;
+    } } /* (frosted story card; reserves room while details arrive) */
   if (!D.gotMeta) { for (int i = 0; i < 4; i++) ph_circle(PAD + i * 136 + 60, y + 60, 60); y += 170 + 20; } /* (their room while the details come) */
   else if (D.ncast) { /* the people: faces that slide sideways */
     int roles = 0; for (int i = 0; i < D.ncast; i++) if (D.role[i][0]) roles = 1; float fw = 120, fh = roles ? 198 : 170, gap = 16; D.fv.max = D.ncast * (fw + gap) - gap + 2 * PAD - SB_W; scroll_tick(&D.fv); ph_drag(0, y, SB_W, fh, &D.fv, 0);
@@ -459,7 +483,7 @@ static void draw(void) { ph_fly_ready(&D.it);
       y += rh;
       { static float ovK[512]; static unsigned ovG; if (ovG != D.gen) { ovG = D.gen; for (int q = 0; q < 512; q++) ovK[q] = -1; } int want = e->ov[0] && !(spoil_mode() == 2 && ep_hid(k)); float *ok = k < 512 ? &ovK[k] : NULL; float kv = want;
         if (ok) { if (*ok < 0) *ok = (float)want; else *ok += (want - *ok) * fminf(1, phDt * 9); if (fabsf(*ok - want) < 0.002f) *ok = (float)want; kv = *ok; } /* (shown clear: its words open and fade in, as its still clears) */
-        if (e->ov[0] && kv > 0.002f) { int n = text_wrap_count(e->ov, SB_W - 2 * PAD, 3, F_SMALL, 400, 0); float e3 = kv * kv * (3 - 2 * kv); if (y + n * 29 > 0 && y < SB_H) { gfx_clip_push(0, y, SB_W, (n * 29 + 26) * e3 + 1); gfx_opacity_push(e3); text_draw_wrapped(e->ov, PAD, y, SB_W - 2 * PAD, 3, F_SMALL, 400, WHITE_A(150), 0, ALIGN_START, 29); gfx_opacity_pop(); gfx_clip_pop(); } y += 14 + (n * 29 + 12) * e3; } else y += 14; } }
+        if (e->ov[0] && kv > 0.002f) { float ew = SB_W - 2 * PAD, padX = 18.0f, padY = 12.0f, lh0 = 30.0f; int n = text_wrap_count(e->ov, ew - 2 * padX, 3, F_SMALL, 500, 0); if (n < 1) n = 1; float bh = n * lh0 + padY * 2 - 2.0f, e3 = kv * kv * (3 - 2 * kv); if (y + bh > 0 && y < SB_H) { gfx_clip_push(0, y, SB_W, (bh + 8) * e3 + 1); gfx_opacity_push(e3); gfx_rrect(PAD, y + 2, ew, bh, 16, RGBA(10, 10, 18, 152)); gfx_rrect_v(PAD, y + 2, ew, bh * 0.46f, 16, WHITE_A(12), WHITE_A(0)); gfx_ring(PAD, y + 2, ew, bh, 16, 1, WHITE_A(28)); text_draw_wrapped(e->ov, PAD + padX, y + 2 + padY, ew - 2 * padX, 3, F_SMALL, 500, WHITE_A(232), 0, ALIGN_START, lh0); gfx_opacity_pop(); gfx_clip_pop(); } y += 14 + (bh + 10) * e3; } else y += 14; } }
     gfx_offset_pop(); gfx_opacity_pop();
   }
   y += 30; to_reviews(y + D.v.pos); y += reviews_draw(y);

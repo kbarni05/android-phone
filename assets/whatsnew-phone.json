@@ -1,20 +1,15 @@
 {
-  "version": "1.2.32",
+  "version": "1.2.33",
   "items": [
     {
       "icon": "st_look",
-      "title": "Real-Time Live Ambilight Ambient Mode",
-      "text": "Samples live video edge colors at 4 Hz with cinema saturation and OLED-true blacks, glowing strictly inside exact pillarbox/letterbox bars with zero bleed over active video and live in-player toggle."
+      "title": "Frosted Description Cards Across Home & Title Details",
+      "text": "Placed movie and series descriptions inside dark frosted-glass containers with accent edge bars, crisp high-contrast text, and an inline Read more / Less toggle on Title Details."
     },
     {
-      "icon": "ph_search",
-      "title": "Search Tap, 50+ Catalogs, Portrait Toggle & Cast Fixes",
-      "text": "Fixed autocomplete tap & fast-queue search (#8), paced 50+ catalog loading & phone-tuned 2 MB/frame image uploads (#2), added Auto/Landscape/Portrait player orientation toggle (#15), and fixed Chromecast false classification & clear error text (#7)."
-    },
-    {
-      "icon": "p_src",
-      "title": "HUN Filter, Stall Escape, Calendar & Sync Upgrades",
-      "text": "Auto-detects HUN/local preferred language chip even with English UI, adds 1-tap Try another source on buffering stall, respects upcomingDays in Upcoming Calendar, and syncs orientation & showPrefs."
+      "icon": "lib_seen",
+      "title": "Readable Episode Overviews & Card Previews",
+      "text": "Wrapped episode overviews, long-press card previews, and Rate-a-few swipe card descriptions in soft frosted containers so text stays effortlessly readable over bright artwork."
     },
     "And much more."
   ],
