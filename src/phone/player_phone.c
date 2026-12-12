@@ -1332,7 +1332,11 @@ void phone_player_draw(void) {
         }
         gfx_rrect(ax - 2.5f, by - th / 2 - 9, 5, th + 18, 2.5f, RGB(251, 191, 36));
       } }
-    float kr = G.mode == 4 || G.mode == 1 ? 24 : 16; gfx_shadow(x0 + bw * pd - kr, by - kr + 3, 2 * kr, 2 * kr, kr, 10, BLACK_A(120)); gfx_circle(x0 + bw * pd, by, kr, WHITE_A(250));
+    { static LgSpring knPress = { 0, 0 }; static float knLastX, knStr;
+      float kx = x0 + bw * pd;
+      lg_spring_step(&knPress, (G.mode == 4 || G.mode == 1) ? 1.0f : 0.0f, LG_PRESS_W, LG_PRESS_Z, phDt);
+      lglass_stretch(&knStr, &knLastX, kx, phDt);
+      lglass_lens_thumb(kx, by, 16.0f, knPress.x, knStr); }
     } /* (not live) */
     if (G.mode == 4 && !lv) { stripT = t; stripFrom = 0; stripDelta = 0; }
     if (G.mode != 4 && G.mode != 1 && !lv && stripT >= 0 && seekK.v > 0.01f) prev_strip(stripT, stripFrom, stripDelta, seekK.v); /* (let go: the strip fades where it was, not gone at once) */
