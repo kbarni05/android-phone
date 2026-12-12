@@ -1,15 +1,15 @@
 {
-  "version": "1.2.29",
+  "version": "1.2.30",
   "items": [
     {
-      "icon": "st_look",
-      "title": "Liquid Glass v3.4 Physics & Shaders",
-      "text": "Ported the exact Liquid Glass v3.4 optical shaders (analytical SDF gradient, bevel height field, 3D inner thickness bands, cyan prism bounce, warm bottom caustic) plus out-of-phase droplet press springs (ζ 0.42 / 0.34), clear-glass crossing switches, and a stretching clear-glass player seekbar lens."
+      "icon": "st_subs",
+      "title": "Smart Forced Subtitles & Strict Priority",
+      "text": "Automatically selects Forced subtitles when active audio matches your subtitle language (or stays off if none exists), and Normal subtitles otherwise — strictly prioritizing File → Addons → OpenSubtitles (last resort), with instant re-evaluation on audio track switch."
     },
     {
-      "icon": "st_down",
-      "title": "Custom Download Groups & Reordering",
-      "text": "Manually stack any downloaded movies or episodes into custom groups (independently of Library or Collections) via Select › Group or long-press, and reorder both groups and individual items with ↑ / ↓ controls."
+      "icon": "st_look",
+      "title": "Complete Hungarian Translation Audit & Liquid Glass v3.4",
+      "text": "Translated every new setting, download group, quote search, and player string into natural Hungarian, alongside full Liquid Glass v3.4 shader & spring physics."
     },
     "And much more."
   ],
