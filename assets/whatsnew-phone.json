@@ -1,25 +1,25 @@
 {
-  "version": "1.2.35",
+  "version": "1.2.36",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Gemini 4 Hydrogen, tuned for the phone",
-      "text": "The built-in AI now defaults to Google's Gemini 4 Hydrogen (1M context, four thinking levels): tighter answers in fewer tokens. The key travels in a header, safety is tuned for fiction, and rate limits, blocked answers and unavailable models now say exactly what happened."
+      "title": "AI service presets",
+      "text": "Pick a whole setup in one go: Gemini 4 Hydrogen, Gemini 4 Neon or Gemini 3.1 Pro, plus OpenRouter, Groq, Mistral, DeepSeek, xAI, LM Studio and Ollama. The provider, model and endpoint fill in together; the key is still yours."
     },
     {
       "icon": "ph_spark",
-      "title": "AI Companion (your own key)",
-      "text": "Bring your own key: Google Gemini, any OpenAI-compatible service, or a local Ollama. Add it under Settings > AI assistant. Nothing runs until you ask, and it stays on your phone."
+      "title": "Gemini 4 Hydrogen, tuned for the phone",
+      "text": "The built-in AI defaults to Gemini 4 Hydrogen (1M context, four thinking levels): tighter answers in fewer tokens, with clear messages for keys, limits and unavailable models."
     },
     {
       "icon": "similar",
       "title": "Mood discovery",
-      "text": "A Mood chip on Home and Discover: tap a mood, or ask in your own words (\u201csomething cozy\u201d, \u201cshort and intense\u201d), and the AI finds films and shows from your Library and taste marks."
+      "text": "A Mood chip on Home and Discover: tap a mood, or ask in your own words, and the AI finds films and shows from your Library and taste marks."
     },
     {
       "icon": "reviews",
       "title": "Spoiler-free recaps & X-Ray AI",
-      "text": "An AI tab in X-Ray: Previously on, characters so far, catch me up, trivia and themes, anchored to where you are. Recaps only use what aired before the episode you are about to watch."
+      "text": "Previously on, characters so far, catch me up, trivia and themes, anchored to where you are, in larger, easier-to-read type."
     },
     "And much more."
   ],
