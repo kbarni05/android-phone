@@ -817,13 +817,37 @@ static int clip_trim(char *out, size_t cap) {
 }
 static void ai_test_toast(int ok, const char *text, void *ud) { (void)ud; static char b[140]; snprintf(b, sizeof b, "%s", ok && text ? text : T("The AI did not answer. Check the key and the model"));
   for (char *p = b; *p; p++) if (*p == '\n' || *p == '\r') { *p = 0; break; } toast(b, 4200, NULL); }
+/* one choice, a whole setup: the provider, its model and its endpoint (the key is pasted once, below) */
+typedef struct { const char *label, *prov, *model, *url; } AiPreset;
+static const AiPreset AIP[] = {
+  { "Gemini 4 Hydrogen", "gemini", "gemini-4-hydrogen", "" },
+  { "Gemini 4 Neon", "gemini", "gemini-4-neon", "" },
+  { "Gemini 3.1 Pro", "gemini", "gemini-3.1-pro-preview", "" },
+  { "OpenAI (GPT-4o mini)", "openai", "gpt-4o-mini", "" },
+  { "OpenRouter", "openai", "openai/gpt-4o-mini", "https://openrouter.ai/api/v1/chat/completions" },
+  { "Groq", "openai", "llama-3.3-70b-versatile", "https://api.groq.com/openai/v1/chat/completions" },
+  { "Mistral", "openai", "mistral-small-latest", "https://api.mistral.ai/v1/chat/completions" },
+  { "DeepSeek", "openai", "deepseek-chat", "https://api.deepseek.com/v1/chat/completions" },
+  { "xAI (Grok)", "openai", "grok-4", "https://api.x.ai/v1/chat/completions" },
+  { "LM Studio (local)", "openai", "local-model", "http://127.0.0.1:1234/v1/chat/completions" },
+  { "Ollama (local)", "ollama", "llama3.2", "http://127.0.0.1:11434/v1/chat/completions" },
+};
+#define NAIP ((int)(sizeof AIP / sizeof AIP[0]))
+static int ai_preset(void) {
+  const char *p = ai_provider(), *m = ai_model(), *u = ai_url();
+  for (int i = 0; i < NAIP; i++) if (!strcmp(AIP[i].prov, p) && !strcmp(AIP[i].model, m) && !strcmp(AIP[i].url[0] ? AIP[i].url : ai_url(), u)) return i;
+  return -1;
+}
 static void ai_prov_pick(int i) {
-  static const char *pv[] = { "gemini", "openai", "ollama" }; if (i < 0 || i > 2) return;
-  ai_set_config(pv[i], store_get("aiKey", ""), store_get("aiModel", ""), store_get("aiUrl", ""));
+  if (i < 0 || i >= NAIP) return;
+  /* another service's key is no key here (Gemini -> Gemini keeps it: same service, another model) */
+  const char *newUrl = AIP[i].url[0] ? AIP[i].url : ai_url();
+  int same = !strcmp(ai_provider(), AIP[i].prov) && !strcmp(ai_url(), newUrl);
+  ai_set_config(AIP[i].prov, same ? store_get("aiKey", "") : "", AIP[i].model, AIP[i].url);
   pplat_haptic_k(HK_PICK, 0.7f); toast(T("AI provider saved"), 1800, NULL);
 }
-static void ai_prov_act(int a, int b) { (void)a; (void)b; const char *l[3] = { T("Gemini"), T("OpenAI-compatible"), T("Ollama (local)") }; const char *cur = ai_provider();
-  choices_open(T("Provider"), l, 3, !strcmp(cur, "openai") ? 1 : !strcmp(cur, "ollama") ? 2 : 0, ai_prov_pick); }
+static void ai_prov_act(int a, int b) { (void)a; (void)b; const char *l[NAIP]; for (int i = 0; i < NAIP; i++) l[i] = AIP[i].label;
+  choices_open(T("Provider"), l, NAIP, ai_preset(), ai_prov_pick); }
 static void ai_key_act(int a, int b) { (void)a; (void)b; char k[400];
   if (!clip_trim(k, sizeof k) || strlen(k) < 6) { toast(T("Copy a valid API key to the clipboard first"), 2800, NULL); return; }
   ai_set_config(ai_provider(), k, NULL, NULL); pplat_haptic_k(HK_POP, 0.8f); toast(T("AI key saved"), 1800, NULL); }
@@ -837,15 +861,16 @@ static void ai_url_act(int a, int b) { (void)a; (void)b; char u[400];
 static void ai_test_act(int a, int b) { (void)a; (void)b; if (!ai_enabled()) { toast(T("Add an AI key in Settings"), 2200, NULL); return; } toast(T("Asking the AI\u2026"), 1600, NULL); ai_test(ai_test_toast, NULL); }
 static void ai_off_act(int a, int b) { (void)a; (void)b; ai_clear(); pplat_haptic_k(HK_TICK, 0.6f); toast(T("The AI assistant is off"), 2000, NULL); }
 static float ai_page(float y) {
-  int on = ai_enabled();
+  int on = ai_enabled(), pi = ai_preset();
+  const char *svc = pi >= 0 ? AIP[pi].label : ai_provider_label();
   { float h = 158; grp_h(y, h);
-    text_draw(ai_provider_label(), gx + 26, y + 26, F_BODY + 2, 800, TXT, 0, gw - 52, ALIGN_START);
+    text_draw(svc, gx + 26, y + 26, F_BODY + 2, 800, TXT, 0, gw - 52, ALIGN_START);
     text_draw(on ? ai_model() : T("Not set up"), gx + 26, y + 68, F_SMALL, 700, on ? ACC2 : TXT3, 0, gw - 52, ALIGN_START);
     text_draw(on ? T("On \xe2\x80\x94 X-Ray, recaps and mood discovery") : T("Add a key below to turn it on"), gx + 26, y + 104, F_SMALL - 1, 500, TXT3, 0, gw - 52, ALIGN_START);
     y = grp_end(); }
   y += head(y, T("Provider"));
   grp(y, 1);
-  { char sub[160]; snprintf(sub, sizeof sub, "%s \xc2\xb7 %s", ai_provider_label(), ai_model()); act_row(y, "ph_spark", TINT_PURPLE, T("Choose the AI service"), sub, ai_prov_act, 0); y = grp_end(); }
+  { char sub[160]; snprintf(sub, sizeof sub, "%s \xc2\xb7 %s", svc, ai_model()); act_row(y, "ph_spark", TINT_PURPLE, T("Choose the AI service"), sub, ai_prov_act, 0); y = grp_end(); }
   y += head(y, T("Keys & model"));
   grp(y, 3);
   act_row(y, "ph_link", TINT_GOLD, T("API key"), ai_has_key() ? T("Saved \xe2\x80\x94 paste another to change it") : T("Copy your provider's key to the clipboard first"), ai_key_act, 0); y += RH;
