@@ -26,7 +26,7 @@ static void lib_filter(int a, int b);
 static void lib_pick(int pos, int b) { lib_filter(LF_ORD[pos], b); }
 static const char *LS_KEY[4] = { "added", "watched", "az", "year" };
 static const char *LS_LB[4] = { "Recently added", "Recently watched", "A\xe2\x80\x93Z", "Newest" };
-typedef struct { Item it; double added, seen; int year, cw, done; int upHas, upDay, upS, upE; char upTitle[96]; } LibIt;
+typedef struct { Item it; double added, seen; int year, cw, done; int upHas, upDay, upS, upE; char upTitle[96], upVid[SB_VID]; } LibIt;
 static struct { LibIt *all; int nall; ItemList shown; int *upIdx; int nUp; unsigned lib; int filter, fi, counts[LNF]; Scroll v; Timer1 sw; int swDir; char lbl[LNF][64]; } L;
 static int up_order(int d) { return d == 0 ? 0 : d < 0 ? -d : d + 2; }
 static int up_bucket(int d) { return d == 0 ? 0 : d < 0 ? 1 : d == 1 ? 2 : d <= 7 ? 3 : 4; }
@@ -38,10 +38,11 @@ static void up_fmt_day(int d, char *out, size_t cap) {
   else { char n[16]; snprintf(n, sizeof n, "%d", d); snprintf(out, cap, "%s", T1("In {n}d", "n", n)); }
 }
 static void scan_upcoming(LibIt *o, time_t today_t) {
-  o->upHas = 0; o->upDay = 999; o->upS = o->upE = 0; o->upTitle[0] = 0;
+  o->upHas = 0; o->upDay = 999; o->upS = o->upE = 0; o->upTitle[0] = 0; o->upVid[0] = 0;
   if (strcmp(o->it.type, "series")) return;
   const cJSON *m = sb_meta_cached("series", o->it.id); if (!m) return;
   const cJSON *vids = js_arr(m, "videos"); if (!vids) return;
+  int maxDays = atoi(store_get("upcomingDays", "14")); if (maxDays < 3 || maxDays > 60) maxDays = 14;
   int bestOrd = 9999;
   const cJSON *v;
   cJSON_ArrayForEach(v, vids) {
@@ -58,12 +59,13 @@ static void scan_upcoming(LibIt *o, time_t today_t) {
     struct tm et; memset(&et, 0, sizeof et); et.tm_year = yr - 1900; et.tm_mon = mo - 1; et.tm_mday = da;
     time_t ep_t = timegm(&et);
     int dd = (int)floor((double)(ep_t - today_t) / 86400.0);
-    if (dd < -2 || dd > 14) continue;
+    if (dd < -2 || dd > maxDays) continue;
     int ord = up_order(dd);
     if (!o->upHas || ord < bestOrd || (ord == bestOrd && (s < o->upS || (s == o->upS && e < o->upE)))) {
       bestOrd = ord; o->upHas = 1; o->upDay = dd; o->upS = s; o->upE = e;
       const char *tn = js_str(v, "name", ""); if (!tn[0]) tn = js_str(v, "title", "");
       snprintf(o->upTitle, sizeof o->upTitle, "%s", tn);
+      snprintf(o->upVid, sizeof o->upVid, "%s", js_str(v, "id", ""));
     }
   }
 }
@@ -87,7 +89,7 @@ static int up_cmp_idx(const void *a, const void *b) {
   if (ox != oy) return ox - oy;
   return strcasecmp(x->it.name, y->it.name);
 }
-static void up_open_act(int i, int b) { (void)b; if (i >= 0 && i < L.nUp) app_open_item(&L.all[L.upIdx[i]].it); }
+static void up_open_act(int i, int b) { (void)b; if (i >= 0 && i < L.nUp) { const LibIt *o = &L.all[L.upIdx[i]]; Item it = o->it; if (o->upDay <= 0 && o->upVid[0]) snprintf(it.videoId, sizeof it.videoId, "%s", o->upVid); app_open_item(&it); } }
 static double iso_ms(const cJSON *v) {
   if (cJSON_IsNumber(v)) return v->valuedouble;
   if (cJSON_IsString(v) && v->valuestring) { struct tm tm; memset(&tm, 0, sizeof tm); int ms = 0;
@@ -224,7 +226,9 @@ static void lib_draw(void) {
     /* the order: a pill with the count under the name (or live finish time for <=90m / <=120m); scrolled, it gathers into a round button at the top right */
     char n[16], line[120]; snprintf(n, sizeof n, "%d", L.counts[L.filter]);
     if (L.filter == 9) {
-      snprintf(line, sizeof line, "%s  \xc2\xb7  %s", T1("{n} titles", "n", n), T("Next 14 days"));
+      int md = atoi(store_get("upcomingDays", "14")); if (md < 3 || md > 60) md = 14;
+      char ds[12]; snprintf(ds, sizeof ds, "%d", md);
+      snprintf(line, sizeof line, "%s  \xc2\xb7  %s", T1("{n} titles", "n", n), T1("Next {n} days", "n", ds));
     } else if (L.filter == 7 || L.filter == 8) {
       int mins = L.filter == 7 ? 90 : 120; time_t et = time(NULL) + mins * 60; struct tm *lt = localtime(&et);
       snprintf(line, sizeof line, "%s  \xc2\xb7  %s %02d:%02d", T1("{n} titles", "n", n), T("Ends by"), lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0);
@@ -656,7 +660,7 @@ static TEd qE; static TEd *q_ed(void) { if (!qE.s) { qE.s = Q.q; qE.cap = sizeof
 static void q_text(const char *t) { ted_insert(q_ed(), t); Q.typedAt = app_now(); Q.asked = 0; Q.sugAsked = 0; }
 static void field_act(int a, int b) { (void)a; (void)b; Q.editing = 1; phone_keyboard(1); }
 static void clear_act(int a, int b) { (void)a; (void)b; Q.q[0] = 0; Q.typeFilter = 0; qLink[0] = 0; qLinkHint = 0; q_ask(); Q.editing = 1; phone_keyboard(1); }
-static void sug_act(int i, int b) { (void)b; if (i < Q.nsug) { snprintf(Q.q, sizeof Q.q, "%s", Q.sug[i]); qE.len = (int)strlen(Q.q); qE.cur = qE.anc = qE.len; q_hist_save(Q.q); Q.asked = 1; q_ask(); Q.editing = 0; phone_keyboard(0); } }
+static void sug_act(int i, int b) { (void)b; if (i >= 0 && i < Q.nsug) { snprintf(Q.q, sizeof Q.q, "%s", Q.sug[i]); qE.len = (int)strlen(Q.q); qE.cur = qE.anc = qE.len; Q.typeFilter = 0; Q.v.pos = 0; Q.v.vel = 0; Q.nsug = 0; q_hist_save(Q.q); Q.asked = 1; q_ask(); Q.editing = 0; phone_keyboard(0); pplat_haptic_k(HK_TICK, 0.6f); } }
 static void q_hist_act(int i, int b) { (void)b; char h[8][64]; int n = q_hist_load(h); if (i >= 0 && i < n) { snprintf(Q.q, sizeof Q.q, "%s", h[i]); qE.len = (int)strlen(Q.q); qE.cur = qE.anc = qE.len; Q.typeFilter = 0; q_hist_save(Q.q); Q.asked = 1; q_ask(); Q.editing = 0; phone_keyboard(0); pplat_haptic_k(HK_TICK, 0.6f); } }
 static void q_focus(int r, int i) { Q.fr = r; Q.fi = i; if (Q.q[0]) q_hist_save(Q.q); if (r >= 0 && r < Q.nd && i < Q.res[r].n) accent_tint_fetch(Q.res[r].items[i].id, Q.res[r].items[i].poster, Q.res[r].items[i].logo); }
 static void q_enter(const void *p) { (void)p; bg_clear(); Q.fr = -1; if (!Q.q[0]) { Q.editing = 1; phone_keyboard(1); } }
@@ -665,10 +669,12 @@ static void q_tick(float dt) { (void)dt; link_sync(); if (qLink[0] && !qLinkHint
   if (!Q.asked && Q.q[0] && app_now() - Q.typedAt > 0.45) { Q.asked = 1; q_ask(); } }
 static void so_key_back(void);
 static void close_act(int a, int b) { (void)a; (void)b; so_key_back(); }
+static void kb_dismiss_act(int a, int b) { (void)a; (void)b; if (Q.editing) { Q.editing = 0; phone_keyboard(0); } else so_key_back(); }
 static void q_draw(void) {
   float fieldY = SB_H - (KB_H > INS_B ? KB_H : INS_B) - 18 - 88, top = INS_T + 88; /* the field rides on the keyboard */
-  ph_drag(0, top, SB_W, fieldY - top, &Q.v, 1); scroll_tick(&Q.v);
-  if (Q.editing && KB_H > 0) hit_act(0, 0, SB_W, SB_H, close_act, 0, 0); /* typing: a tap on empty space puts the keyboard away, while taps on recent searches / pills still work */
+  float sugPopH = (Q.q[0] && Q.nsug && Q.editing) ? (Q.nsug * 76 + 16 + 16) : 0; /* (#8: keep vertical scroll drag out of autocomplete popup so taps never become drags) */
+  if (fieldY - sugPopH > top) ph_drag(0, top, SB_W, fieldY - sugPopH - top, &Q.v, 1); scroll_tick(&Q.v);
+  if (Q.editing && KB_H > 0) hit_act(0, 0, SB_W, SB_H, kb_dismiss_act, 0, 0); /* (#8: tapping empty space dismisses keyboard instead of closing Search) */
   float y = top + 10 - Q.v.pos;
   if (Q.q[0] && (!qLink[0] || qLinkHint)) {
     static const char *const TF[3] = { "All", "Movies", "Series" };
