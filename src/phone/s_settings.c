@@ -21,6 +21,7 @@ void board_invalidate(void); /* (the phone's Home: rows built again on its next 
 #include "core/update.h"
 #include "core/logseal.h"
 #include "core/tmdb.h"
+#include "core/ai.h"
 #include "ui/sound.h"
 #include "ui/text.h"
 #include "ui/icon.h"
@@ -60,7 +61,7 @@ static const Opt VOL[] __attribute__((unused)) = { { "10", "10%" }, { "20", "20%
 static const Opt ACCENTS[] = { { "logo", "From the logo" }, { "adaptive", "From the artwork" }, { "purple", "Purple" }, { "violet", "Violet" }, { "fuchsia", "Fuchsia" }, { "pink", "Pink" }, { "rose", "Rose" }, { "red", "Red" }, { "orange", "Orange" }, { "amber", "Amber" }, { "gold", "Gold" }, { "lime", "Lime" }, { "green", "Green" }, { "emerald", "Emerald" }, { "teal", "Teal" }, { "cyan", "Cyan" }, { "sky", "Sky" }, { "blue", "Blue" }, { "indigo", "Indigo" }, { "lavender", "Lavender" }, { "plum", "Plum" }, { "magenta", "Magenta" }, { "coral", "Coral" }, { "peach", "Peach" }, { "sand", "Sand" }, { "olive", "Olive" }, { "mint", "Mint" }, { "ocean", "Ocean" }, { "slate", "Slate" }, { "graphite", "Graphite" } };
 #define N(a) ((int)(sizeof(a) / sizeof(a)[0]))
 
-enum { P_MAIN = 0, P_PLAY, P_SUBS, P_PG, P_AUDIO, P_NIGHT, P_NET, P_LOOK, P_DISPLAY, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_SYNC, P_N };
+enum { P_MAIN = 0, P_PLAY, P_SUBS, P_PG, P_AUDIO, P_NIGHT, P_NET, P_LOOK, P_DISPLAY, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_SYNC, P_AI, P_N };
 typedef struct { int page; Scroll v[P_N]; int pickKey; const Opt *pickOpts; int pickN; char code[8]; double codeAt; int syncing; } St;
 static St S;
 static float rowY;
@@ -611,8 +612,9 @@ static float main_list(float y) {
       nav_val_row(y, "set_net", TINT_TEAL, T("Content & Network"), NULL, P_NET); y += RH;
       { const char *cur = store_get("uiLang", "auto"); nav_val_row(y, "st_lang", TINT_TEAL, T("Language"), !strcmp(cur, "auto") ? T("Auto") : i18n_lang_name(cur), P_LANG); } y = grp_end();
       /* Group 3: Sync & Account (Cloud sync, Addons, Trakt, About) */
-      int sup = welcome_support_url()[0] != 0, gh = welcome_github_url()[0] != 0; y += head(y, T("Sync & Account")); grp(y, 4);
+      int sup = welcome_support_url()[0] != 0, gh = welcome_github_url()[0] != 0; y += head(y, T("Sync & Account")); grp(y, 5);
       { static char sySub[160]; setsync_status(sySub, sizeof sySub); rowSubOk = setsync_configured(); nav_row(y, "st_sync", TINT_TEAL, T("Cloud sync"), sySub, P_SYNC); if (setsync_configured()) gfx_circle(gx + gw - 26 - 32 - 22, y + RH / 2, 7, RGB(0x34, 0xd3, 0x99)); y += RH; }
+      nav_val_row(y, "ph_spark", TINT_PURPLE, T("AI assistant"), ai_enabled() ? ai_provider_label() : T("Not set"), P_AI); y += RH;
       { char n[16]; snprintf(n, sizeof n, "%d", sb_addon_on_count()); nav_val_row(y, "st_addon", TINT_PINK, T("Addons"), T1("{n} on", "n", n), P_ADDONS); y += RH; }
       { int ts = scrobble_state(); nav_val_row(y, "trakt", RGB(0x64, 0x38, 0xd0), "Trakt", ts == TRAKT_LINKED ? (scrobble_user()[0] ? scrobble_user() : T("Connected")) : NULL, P_TRAKT); y += RH; }
       { const char *av = update_avail(); if (av) { valDot = 1; nav_val_row(y, "st_about", TINT_GREEN, T("About"), av, P_ABOUT); valDot = 0; } else nav_val_row(y, "st_about", TINT_GREY, T("About"), update_current(), P_ABOUT); } /* (an update: a dot before its version, never over it) */
@@ -805,6 +807,57 @@ static float sync_page(float y) {
   }
   return y + 24;
 }
+/* ---- AI assistant (BYOK: Gemini, an OpenAI-compatible service, or a local Ollama) ---- */
+static int clip_trim(char *out, size_t cap) {
+  out[0] = 0; char *c = SDL_GetClipboardText(); if (!c) return 0;
+  const char *s = c; while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
+  snprintf(out, cap, "%s", s); size_t n = strlen(out);
+  while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '\t' || out[n - 1] == '\r' || out[n - 1] == '\n')) out[--n] = 0;
+  SDL_free(c); return n > 0;
+}
+static void ai_test_toast(int ok, const char *text, void *ud) { (void)ud; static char b[140]; snprintf(b, sizeof b, "%s", ok && text ? text : T("The AI did not answer. Check the key and the model"));
+  for (char *p = b; *p; p++) if (*p == '\n' || *p == '\r') { *p = 0; break; } toast(b, 4200, NULL); }
+static void ai_prov_pick(int i) {
+  static const char *pv[] = { "gemini", "openai", "ollama" }; if (i < 0 || i > 2) return;
+  ai_set_config(pv[i], store_get("aiKey", ""), store_get("aiModel", ""), store_get("aiUrl", ""));
+  pplat_haptic_k(HK_PICK, 0.7f); toast(T("AI provider saved"), 1800, NULL);
+}
+static void ai_prov_act(int a, int b) { (void)a; (void)b; const char *l[3] = { T("Gemini"), T("OpenAI-compatible"), T("Ollama (local)") }; const char *cur = ai_provider();
+  choices_open(T("Provider"), l, 3, !strcmp(cur, "openai") ? 1 : !strcmp(cur, "ollama") ? 2 : 0, ai_prov_pick); }
+static void ai_key_act(int a, int b) { (void)a; (void)b; char k[400];
+  if (!clip_trim(k, sizeof k) || strlen(k) < 6) { toast(T("Copy a valid API key to the clipboard first"), 2800, NULL); return; }
+  ai_set_config(ai_provider(), k, NULL, NULL); pplat_haptic_k(HK_POP, 0.8f); toast(T("AI key saved"), 1800, NULL); }
+static void ai_model_act(int a, int b) { (void)a; (void)b; char m[160];
+  if (!clip_trim(m, sizeof m)) { ai_set_config(ai_provider(), NULL, "", NULL); toast(T("Model reset to the provider's default"), 2200, NULL); return; } /* (an empty copy: back to the default) */
+  ai_set_config(ai_provider(), NULL, m, NULL); toast(T("AI model saved"), 1800, NULL); }
+static void ai_url_act(int a, int b) { (void)a; (void)b; char u[400];
+  if (!clip_trim(u, sizeof u)) { ai_set_config(ai_provider(), NULL, NULL, ""); toast(T("Endpoint reset to the default"), 2200, NULL); return; }
+  if (strncmp(u, "http://", 7) && strncmp(u, "https://", 8)) { toast(T("Copy a valid endpoint URL first"), 2800, NULL); return; }
+  ai_set_config(ai_provider(), NULL, NULL, u); toast(T("AI endpoint saved"), 1800, NULL); }
+static void ai_test_act(int a, int b) { (void)a; (void)b; if (!ai_enabled()) { toast(T("Add an AI key in Settings"), 2200, NULL); return; } toast(T("Asking the AI\u2026"), 1600, NULL); ai_test(ai_test_toast, NULL); }
+static void ai_off_act(int a, int b) { (void)a; (void)b; ai_clear(); pplat_haptic_k(HK_TICK, 0.6f); toast(T("The AI assistant is off"), 2000, NULL); }
+static float ai_page(float y) {
+  int on = ai_enabled();
+  { float h = 158; grp_h(y, h);
+    text_draw(ai_provider_label(), gx + 26, y + 26, F_BODY + 2, 800, TXT, 0, gw - 52, ALIGN_START);
+    text_draw(on ? ai_model() : T("Not set up"), gx + 26, y + 68, F_SMALL, 700, on ? ACC2 : TXT3, 0, gw - 52, ALIGN_START);
+    text_draw(on ? T("On \xe2\x80\x94 X-Ray, recaps and mood discovery") : T("Add a key below to turn it on"), gx + 26, y + 104, F_SMALL - 1, 500, TXT3, 0, gw - 52, ALIGN_START);
+    y = grp_end(); }
+  y += head(y, T("Provider"));
+  grp(y, 1);
+  { char sub[160]; snprintf(sub, sizeof sub, "%s \xc2\xb7 %s", ai_provider_label(), ai_model()); act_row(y, "ph_spark", TINT_PURPLE, T("Choose the AI service"), sub, ai_prov_act, 0); y = grp_end(); }
+  y += head(y, T("Keys & model"));
+  grp(y, 3);
+  act_row(y, "ph_link", TINT_GOLD, T("API key"), ai_has_key() ? T("Saved \xe2\x80\x94 paste another to change it") : T("Copy your provider's key to the clipboard first"), ai_key_act, 0); y += RH;
+  act_row(y, "st_new", TINT_TEAL, T("Model"), ai_model(), ai_model_act, 0); y += RH;
+  act_row(y, "st_link", TINT_BLUE, T("Endpoint"), ai_url(), ai_url_act, 0); y = grp_end();
+  grp(y, 1 + on * 2);
+  act_row(y, "st_play", TINT_GREEN, T("Test the connection"), T("Ask it one short question and see its answer"), ai_test_act, 0); y += RH;
+  if (on) { act_row(y, "ph_check", TINT_GREEN, T("Privacy"), T("Only the title, the season and the episode you ask about are sent"), NULL, 0); y += RH;
+    act_row(y, "ph_trash", TINT_RED, T("Turn off the AI assistant"), T("Removes its key from this phone"), ai_off_act, 0); y += RH; }
+  y = grp_end();
+  return y + 24;
+}
 static float page_body(int pg, float y, const char **titleOut) { const char *title = *titleOut;
   switch (pg) {
     case P_MAIN: y = main_list(y);
@@ -946,6 +999,7 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
     case P_PROF: title = T("Profiles"); y = prof_page(y); break;
     case P_ROWS: title = T("Arrange rows"); y = rows_page(y); break;
     case P_SYNC: title = T("Cloud sync"); y = sync_page(y); break;
+    case P_AI: title = T("AI assistant"); y = ai_page(y); break;
     case P_LOOK: title = T("Appearance"); y = look_preview(y); grp(y, 1); nav_row(y, NULL, 0, T("Arrange rows"), NULL, P_ROWS); y = grp_end();
       { grp(y, 2);
         ch_row(y, T("Accent colour"), NULL, "accent", ACCENTS, N(ACCENTS), "logo"); y += RH;

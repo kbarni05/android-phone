@@ -683,3 +683,75 @@ int crashcard_covers(void) { return 0; }
 static const PhSheet supSheet = { sup_draw, NULL, sup_gone, -620 }; /* (a small sheet: no wider than 620 on a wide screen) */
 void ph_supsheet_open(void) { ph_sheet_open(&supSheet); }
 void ph_supsheet_close(void) { if (ph_sheet_on()) ph_sheet_close(); }
+
+/* ---- AI picks: the moods (1 tap) and a box to ask in your own words; the AI`s titles from the Library and
+   the taste marks, each with the line that says why. Only with a key (Settings > AI assistant); nothing is
+   asked before a mood or a question is given. ---- */
+#include "core/ai.h"
+static struct { int mood, loading, empty, editing, gen, shown; AiPickList l; char err[160]; char q[160]; TEd ed; Scroll v; } AP;
+static void ap_reply(int ok, const AiPickList *l, void *ud) {
+  if ((int)(uintptr_t)ud != AP.gen) return;
+  AP.loading = 0; AP.empty = 0;
+  if (ok && l) { AP.l = *l; AP.empty = l->n == 0; }
+  else { AP.l.n = 0; AP.empty = 1; snprintf(AP.err, sizeof AP.err, "%s", l && l->err[0] ? l->err : T("AI request failed")); }
+  AP.v.pos = 0; AP.v.vel = 0;
+}
+static void ap_ask(const char *prompt) {
+  if (!prompt || !*prompt) return;
+  AP.gen++; AP.loading = 1; AP.empty = 0; AP.l.n = 0; AP.err[0] = 0;
+  if (!ai_enabled()) { AP.loading = 0; AP.empty = 1; snprintf(AP.err, sizeof AP.err, "%s", T("Add an AI key in Settings")); return; }
+  AP.shown = 1;
+  ai_discover(prompt, ap_reply, (void *)(uintptr_t)AP.gen);
+}
+static void ap_mood(int i, int b) { (void)b; if (i < 0 || i >= AI_MOOD_N) return; AP.mood = i; pplat_haptic_k(HK_TICK, 0.5f); ap_ask(ai_mood_prompt(i)); }
+static void ap_open(int i, int b) { (void)b; if (i < 0 || i >= AP.l.n || !AP.l.picks[i].item.id[0]) return; Item it = AP.l.picks[i].item; ph_sheet_close(); app_open_item(&it); }
+static void ap_send(int a, int b) { (void)a; (void)b; AP.editing = 0; phone_keyboard(0); pplat_haptic_k(HK_PICK, 0.7f); ap_ask(AP.q); }
+static void ap_field(int a, int b) { (void)a; (void)b; AP.editing = 1; phone_keyboard(1); }
+static void ap_text(const char *t) { if (!AP.editing) return; ted_insert(&AP.ed, t); }
+static int ap_key(int k) {
+  if (AP.editing) { if (k == K_BACK) { if (AP.q[0]) ted_backspace(&AP.ed); else { AP.editing = 0; phone_keyboard(0); } return 1; }
+    if (k == K_OK) { ap_send(0, 0); return 1; } if (ted_key(&AP.ed, k)) return 1; return 1; }
+  return 0;
+}
+static void ap_draw(float a) {
+  float h = SB_H - INS_T - 30; if (h > 1180) h = 1180; float y = sheet_panel(h, a), w = SB_W - 2 * PAD;
+  text_draw(T("Mood"), PAD + 4, y + 36, F_H1, 800, TXT, -0.5f, 0, ALIGN_START);
+  text_draw(T("The AI finds films and shows from your taste"), PAD + 4, y + 36 + text_line_height(F_H1) + 4, F_SMALL, 600, TXT3, 0, w, ALIGN_START);
+  float fy = y + 36 + text_line_height(F_H1) + text_line_height(F_SMALL) + 22;
+  if (!ai_enabled()) { text_draw_wrapped(T("Add an AI key in Settings"), PAD + 4, fy + 20, w, 3, F_BODY, 500, TXT2, 0, ALIGN_START, 36); return; }
+  /* the box: ask in your own words */
+  AP.ed.s = AP.q; AP.ed.cap = sizeof AP.q; AP.ed.focused = AP.editing; if ((int)strlen(AP.q) != AP.ed.len) ted_reset(&AP.ed);
+  if (ted_field(&AP.ed, PAD, fy, w - 92, 64, F_BODY, 500, TXT, T("Ask in your own words\u2026"), TXT3, AP.editing, 0)) ap_field(0, 0);
+  { float bx = PAD + w - 84, pk = press_k(bx, fy, 84, 64); gfx_scale_push(1 - 0.06f * pk, 1 - 0.06f * pk, bx + 42, fy + 32);
+    lglass_accent(bx, fy, 84, 64, 32, 1); icon_draw("ph_chev", bx + 26, fy + 20, 24, ACC_FG); gfx_scale_pop(); hit_act(bx, fy, 84, 64, ap_send, 0, 0); }
+  float cy = fy + 84;
+  /* the moods: two to a line */
+  float cw = (w - 12) / 2, chh = 54;
+  for (int i = 0; i < AI_MOOD_N; i++) { float x = PAD + (i % 2) * (cw + 12), yy = cy + (i / 2) * (chh + 10);
+    int sel = i == AP.mood && (AP.loading || AP.l.n || AP.empty);
+    gfx_rrect(x, yy, cw, chh, chh / 2, sel ? col_alpha(ACC, 0.85f) : WHITE_A(12)); gfx_ring(x, yy, cw, chh, chh / 2, 1.1f, sel ? col_alpha(ACC2, 0.7f) : WHITE_A(28));
+    text_draw(ai_mood_label(i), x + cw / 2, yy + (chh - text_line_height(F_SMALL)) / 2, F_SMALL, 700, sel ? ACC_FG : TXT, 0, cw - 14, ALIGN_CENTER);
+    hit_act(x, yy, cw, chh, ap_mood, i, 0); }
+  cy += 3 * (chh + 10) + 4;
+  /* the answer */
+  float lt = cy, lb = y + h - INS_B - 16;
+  if (AP.loading) { spinner(SB_W / 2, lt + 60, 18); text_draw(T("Asking the AI\u2026"), SB_W / 2, lt + 94, F_SMALL, 500, TXT3, 0, w, ALIGN_CENTER); return; }
+  if (AP.empty) { text_draw_wrapped(AP.err[0] ? AP.err : T("Nothing found."), PAD + 4, lt + 20, w, 4, F_BODY, 500, TXT2, 0, ALIGN_START, 34); return; }
+  if (!AP.l.n) { text_draw_wrapped(T("Pick a mood, or ask for something: \u201csomething cozy\u201d, \u201cshort and intense\u201d"), PAD + 4, lt + 16, w, 3, F_SMALL, 500, TXT3, 0, ALIGN_START, 32); return; }
+  gfx_clip_push(0, lt, SB_W, lb - lt);
+  float ry = lt - AP.v.pos;
+  for (int i = 0; i < AP.l.n; i++) { const AiPick *p = &AP.l.picks[i]; const Item *it = &p->item; float rh = 104;
+    if (ry + rh > lt - 120 && ry < lb) {
+      float asp = 0; GLuint t = it->poster[0] ? img_get(it->poster, 72, 104, &asp) : 0;
+      if (t) gfx_image(t, PAD + 2, ry + 6, 72, 104, 12, WHITE_A(255), 0, 0, 1, 1); else gfx_rrect(PAD + 2, ry + 6, 72, 104, 12, WHITE_A(18));
+      text_draw(it->name, PAD + 90, ry + 10, F_BODY, 700, TXT, 0, w - 96, ALIGN_START);
+      text_draw_wrapped(p->reason, PAD + 90, ry + 46, w - 96, 2, F_SMALL - 1, 500, TXT3, 0, ALIGN_START, 26);
+      if (ry + rh > lt && ry < lb) hit_act(PAD, ry, w, rh - 4, ap_open, i, 0);
+    }
+    ry += rh; }
+  gfx_clip_pop();
+  AP.v.max = ry + AP.v.pos - lb; if (AP.v.max < 0) AP.v.max = 0; scroll_tick(&AP.v); ph_drag(0, lt, SB_W, lb - lt, &AP.v, 1);
+}
+static void ap_gone(void) { if (AP.editing) { AP.editing = 0; phone_keyboard(0); } AP.gen++; }
+static const PhSheet apSheet = { ap_draw, ap_key, ap_gone };
+void ph_ai_show(void) { if (!ai_enabled()) { toast(T("Add an AI key in Settings"), 2200, NULL); return; } AP.editing = 0; ph_sheet_open(&apSheet); }

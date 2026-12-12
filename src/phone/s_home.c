@@ -10,6 +10,7 @@
 #include <string.h>
 #include "phone/phone.h"
 #include "core/taste.h"
+#include "core/ai.h"
 #include "core/keys.h"
 #include "core/i18n.h"
 #include "core/json.h"
@@ -200,7 +201,9 @@ static void cat_pick(int i) { Board *b = me(); if (i >= 0 && i < b->n) { scroll_
 static void cats_act(int a, int b2);
 static int fAll; /* (Series or Movies chosen: an "All" chip first, back to everything) */
 static void filter_set(int i, int b2) { (void)b2; Board *b = me(); int nf = fAll ? i : i + 1; if (nf == b->filter) return; b->swDir = nf > b->filter ? 1 : -1; b->filter = nf; timer_start(&b->sw, 0.34f); }
-static void ctx_act(int i, int b2) { if (fAll) { if (i == 0) { filter_set(0, b2); return; } i--; } if (i == 2) cats_act(0, 0); else filter_act(i + 1, b2); }
+static void ctx_act(int i, int b2) { Board *b = me(); int cats = b->n ? 1 : 0; if (fAll) { if (i == 0) { filter_set(0, b2); return; } i--; }
+  if (i == 0 || i == 1) { filter_act(i + 1, b2); return; }
+  int j = i - 2; if (cats && j == 0) { cats_act(0, 0); return; } if (ai_enabled() && j == cats) { ph_ai_show(); return; } }
 static void cats_act(int a, int b2) { (void)a; (void)b2; Board *b = me(); static const char *names[MAXR]; static char buf[MAXR][96]; int n = 0; for (int i = 0; i < b->n && n < MAXR; i++) { snprintf(buf[n], sizeof buf[n], "%s", T(b->rows[i].def.title)); names[n] = buf[n]; n++; } choices_open(T("Categories"), names, n, -1, cat_pick); }
 
 static void enter(const void *params) { (void)params; Board *b = me(); bg_clear(); if (!b->n || b->lib != lib_version() || (adSig && sb_addons_sig() != adSig)) load(b, 0); /* (made with other addons on: a switch or a toggle while away, its catalogs asked again) */ else lib_rows(b); { extern int app_entered_by_swipe; if (app_entered_by_swipe) b->in.on = 0; else timer_start(&b->in, 0.4f); } } /* swiped back to: already in place */
@@ -216,7 +219,7 @@ static void draw(void) {
   { static Tween allT; static int seen; if (!seen) { seen = 1; tween_set(&allT, b->filter != 0); } /* the All chip: grows in beside Series when one is chosen, shrinks away (lit, as chosen) when All is */
     tween_to(&allT, b->filter != 0 ? 1 : 0, 0.3f, EASE_WEB); tween_tick(&allT, phDt);
     fAll = b->filter != 0 || allT.v > 0.01f; ctx_row(ctx_act); if (fAll) ctx_add_k(T("All"), b->filter == 0, allT.v); }
-  ctx_add(T("Series"), b->filter == 1); ctx_add(T("Movies"), b->filter == 2); if (b->n) ctx_add(T("Categories"), 0); ctx_slide(filter_set, fAll ? 3 : 2); ctx_scrolled(b->v.pos);
+  ctx_add(T("Series"), b->filter == 1); ctx_add(T("Movies"), b->filter == 2); if (b->n) ctx_add(T("Categories"), 0); if (ai_enabled()) ctx_add(T("Mood"), 0); ctx_slide(filter_set, fAll ? 3 : 2); ctx_scrolled(b->v.pos);
   const Item *hi = disc ? NULL : hero_item(b);
   if (!disc) {
     float hh = SB_W * 0.86f + INS_T; char buf[600];

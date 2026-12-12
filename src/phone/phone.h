@@ -67,7 +67,7 @@ float press_k(float x, float y, float w, float h);     /* 0..1: pressed now, or 
 int  ph_dragging(void);
 
 /* ---- sheets (one at a time, over the page, Back closes) ---- */
-typedef struct { void (*draw)(float a); int (*key)(int k); void (*gone)(void); float wide; } PhSheet; /* wide: sideways, as wide as that (else a phone's width) */
+typedef struct { void (*draw)(float a); int (*key)(int k); void (*gone)(void); float wide; void (*text)(const char *utf8); } PhSheet; /* wide: sideways, as wide as that (else a phone's width) */ /* text: the keyboard's letters (a sheet with a field of its own) */
 void  ph_sheet_open(const PhSheet *s);
 void  ph_sheet_close(void);
 int   ph_sheet_on(void);
@@ -174,6 +174,7 @@ void  text_backspace(char *s);
 /* ---- the screens ---- */
 extern Screen phHome, phDl, phLib, phSearch, phDetail, phSet, phLogin;
 void ph_menu_show(const Item *it);                                   /* hold on a card */
+void ph_ai_show(void);                                               /* Discover > Mood: the AI picks, 1 tap or a question */
 void ph_streams_show(const Item *it, const char *vid, const char *epLabel);
 void  ph_streams_pick(const Item *it, const char *vid, const char *epLabel); /* the list itself, even with a download of it here */
 void ph_settings_open_about(void);
