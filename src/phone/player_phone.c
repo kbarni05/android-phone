@@ -731,8 +731,8 @@ static float xray_panel_draw(float x, float y, float w, float lt) {
     y += 3 * (ch2 + 8) + 8;
     float boxH = fmaxf(300, lt - y - 40); gfx_rrect(x, y, w, boxH, 22, WHITE_A(10)); gfx_ring(x, y, w, boxH, 22, 1, WHITE_A(24));
     if (xrAi.busy) { spinner(x + w / 2, y + 80, 18); text_draw(T("Asking the AI…"), x + w / 2, y + 120, ph_font_px(21), 500, WHITE_A(150), 0, w - 40, ALIGN_CENTER); }
-    else if (xrAi.on && xrAi.text[0]) text_draw_wrapped(xrAi.text, x + 18, y + 18, w - 36, 20, ph_font_px(21), 500, WHITE_A(225), 0, ALIGN_START, ph_font_px(21) + 7);
-    else text_draw_wrapped(T("Tap a card above to ask about this moment"), x + 18, y + 18, w - 36, 3, ph_font_px(21), 500, WHITE_A(150), 0, ALIGN_START, 30);
+    else if (xrAi.on && xrAi.text[0]) text_draw_wrapped(xrAi.text, x + 18, y + 20, w - 36, 20, ph_font_px(24), 500, WHITE_A(232), 0, ALIGN_START, ph_font_px(24) + 9);
+    else text_draw_wrapped(T("Tap a card above to ask about this moment"), x + 18, y + 20, w - 36, 3, ph_font_px(22), 500, WHITE_A(155), 0, ALIGN_START, 32);
     return y + boxH + 12;
   }
   if (xrTab == 3) { /* Parents guide: IMDb's votes as cards, the reasons, and what is behind a spoiler */
