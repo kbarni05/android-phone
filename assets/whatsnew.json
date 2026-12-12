@@ -1,15 +1,15 @@
 {
-  "version": "1.2.27",
+  "version": "1.2.28",
   "items": [
+    {
+      "icon": "st_look",
+      "title": "Physical Liquid Glass Optics",
+      "text": "Upgraded OpenGL Liquid Glass shaders with curved SDF bevel refraction, RGB chromatic prism dispersion, Fresnel rim reflectance, and dual-light specular highlights."
+    },
     {
       "icon": "st_down",
       "title": "Custom Download Groups & Reordering",
       "text": "Manually stack any downloaded movies or episodes into custom groups (independently of Library or Collections) via Select › Group or long-press, and reorder both groups and individual items with ↑ / ↓ controls."
-    },
-    {
-      "icon": "info",
-      "title": "X-Ray 3.0 + Real Actor Photos (No TMDB Key Needed)",
-      "text": "Automatic Wikipedia portrait & biography enrichment for cast members even without a TMDB key, Jump-to-Quote subtitle search in Scenes, and a live OpenGL Bitrate Sparkline graph."
     },
     "And much more."
   ],
