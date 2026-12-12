@@ -28,7 +28,7 @@ static float pxPerUnit = 1; static double insAt;
 static int lastDw, lastDh; int phPlayerLayout; /* the player is up: its own sideways rows */
 int ph_tabw(void) { return !phPlayerLayout && SB_W > SB_H && SB_H >= 950; } /* a tablet (or an unfolded phone) held sideways: the pages laid out as a hub; a phone sideways is never this tall */
 static double turnAt; /* the player opened on an upright screen: the phone is turning sideways */
-int phone_player_turning(void) { return phPlayerLayout && lastDh > lastDw && app_now() - turnAt < 1.2; } /* (until the turn lands: the page stays, the player never drawn upright; a screen that never turns: shown anyway after 1.2 s) */
+int phone_player_turning(void) { const char *om = store_get("playerOrient", "landscape"); if (strcmp(om, "landscape") != 0) return 0; return phPlayerLayout && lastDh > lastDw && app_now() - turnAt < 1.2; } /* (#15: only wait for sideways turn when locked to landscape) */
 void phone_relayout(void) { if (phPlayerLayout && lastDh > lastDw) turnAt = app_now(); if (lastDw > 0) { phone_layout(lastDw, lastDh); gfx_resize(lastDw, lastDh); } } /* the player opened or closed: its own layout or the pages', and the drawing's scale with it (the screen's shape may not change, so no resize comes to do it: the pages drawn at the player's scale, small in a corner, touches off) */
 static float colX; static int colOn; /* (a sheet in its column: below) */
 #define FULLW (SB_W + (colOn ? 2 * colX : 0)) /* the whole screen's width, a sheet in its column or not */

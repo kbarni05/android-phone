@@ -459,6 +459,7 @@ public class MainActivity extends SDLActivity {
     public static void vSetLive(boolean on) { VideoPlane.liveSrc = on; }
     public static void vLiveRejoin() { VideoPlane.liveRejoin(); }
     public static void vFull(boolean on) { VideoPlane.fullscreen(on); }
+    public static void vOrient(int mode) { VideoPlane.setOrientMode(mode); }
     public static int vHeld() { return VideoPlane.held(); }
     public static int atvOpen(String ip, String link) { return AtvRemote.openApp(ip, link); } /* an Android TV's own remote: open our app on it */
     public static int atvPairStart(String ip, String name) { return AtvRemote.pairStart(ip, name); }

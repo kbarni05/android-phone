@@ -259,7 +259,7 @@ public final class VideoPlane {
     /* play once the screen is sideways with its surface ready (at most 1.5 s, then at once whatever it is): the output
        attached afresh to that surface first */
     private static void playWhenTurned(final long since) {
-        if (player == null) return; boolean wide = view != null && (!wantFull || view.getWidth() > view.getHeight()) && view.getHolder().getSurface() != null && view.getHolder().getSurface().isValid();
+        if (player == null) return; boolean wide = view != null && (!wantFull || orientMode != 0 || view.getWidth() > view.getHeight()) && view.getHolder().getSurface() != null && view.getHolder().getSurface().isValid();
         boolean settled = wide && System.nanoTime() - surfAt > 150000000L; /* (the surface a moment old: the turn over) */
         if (!settled && System.nanoTime() - since < 1500000000L) { ui.postDelayed(() -> playWhenTurned(since), 40); return; }
         try { IVLCVout out = player.getVLCVout(); if (out.areViewsAttached()) out.detachViews(); out.setVideoView(view); out.attachViews(layoutL); if (view.getWidth() > 0 && view.getHeight() > 0) out.setWindowSize(view.getWidth(), view.getHeight()); } catch (Throwable e) { }
@@ -397,7 +397,9 @@ public final class VideoPlane {
     public static void addSubtitle(final String url, final boolean select) { run(() -> { if (player != null) player.addSlave(Media.Slave.Type.Subtitle, Uri.parse(url), select); }); }
     public static void spuDelay(final long us) { run(() -> { if (player != null) player.setSpuDelay(us); }); }
 
-    private static volatile boolean wantFull; /* the player asked for the phone sideways (a preview never does) */
+    private static volatile boolean wantFull; /* the player asked for fullscreen (a preview never does) */
+    private static volatile int orientMode = 0; /* (#15: 0 = Landscape, 1 = Auto [portrait & landscape], 2 = Portrait) */
+    public static void setOrientMode(final int mode) { orientMode = (mode >= 0 && mode <= 2) ? mode : 0; if (wantFull) run(() -> full(true)); }
     public static void fullscreen(final boolean on) { wantFull = on; run(() -> full(on)); }
     /* how the phone is held (its sensor, whatever the screen is locked to): 1 upright, 0 sideways, -1 flat or not known;
        upright counts only when the phone turns by itself (auto-rotate on) */
@@ -412,7 +414,13 @@ public final class VideoPlane {
     private static void full(boolean on) {
         MainActivity a = MainActivity.self; if (a == null) return; MainActivity.brightnessPlayer(on);
         { WindowManager.LayoutParams lp = a.getWindow().getAttributes(); lp.rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_ROTATE; a.getWindow().setAttributes(lp); } /* every turn the system's own rotation (in, out, and any turn after: a cut left set made every later turn abrupt) */
-        a.setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+        int reqOri = ActivityInfo.SCREEN_ORIENTATION_FULL_USER;
+        if (on) {
+            if (orientMode == 0) reqOri = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+            else if (orientMode == 2) reqOri = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT;
+            else reqOri = ActivityInfo.SCREEN_ORIENTATION_FULL_USER; /* (#15: Auto follows portrait, landscape & reverse-portrait) */
+        }
+        a.setRequestedOrientation(reqOri);
         if (Build.VERSION.SDK_INT >= 30) { WindowInsetsController c = a.getWindow().getInsetsController();
             if (c != null) { if (on) { c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); c.hide(WindowInsets.Type.systemBars()); } else c.show(WindowInsets.Type.systemBars()); } }
         else a.getWindow().getDecorView().setSystemUiVisibility(on ? (View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
