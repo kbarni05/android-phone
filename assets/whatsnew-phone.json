@@ -1,20 +1,15 @@
 {
-  "version": "1.2.39",
+  "version": "1.2.40",
   "items": [
     {
-      "icon": "lib_seen",
-      "title": "Post-credit stingers are never skipped",
-      "text": "If the stinger lookup finished after the credits card came up, the next-episode countdown could already be running. The countdown now waits for the lookup, stops when a stinger exists, and the card updates itself when the next episode's details arrive late."
-    },
-    {
-      "icon": "lib_seen",
-      "title": "Pausing at the credits pauses everything",
-      "text": "Pausing during the credits used to leave the next-episode countdown running. A pause now stops it, as it already did for Skip intro and Skip recap."
-    },
-    {
       "icon": "ph_spark",
-      "title": "X-Ray AI tidy-up",
-      "text": "The AI tab no longer lights up the first option before you ask anything, and the recap sheet, presets and larger answers all carry over from recent builds."
+      "title": "Real Dolby Vision on DV-capable phones",
+      "text": "A Dolby Vision stream on a phone with both a DV screen and a DV decoder now plays through Android's own platform player (MediaExtractor + the device's video/dolby-vision MediaCodec) on the same surface: profile 5 keeps its colours and profiles 7/8 their dynamic metadata. The file's own head is checked too, so a DV release whose name doesn't say so still gets the DV path. If the platform player cannot open a stream, libVLC takes over at the same second."
+    },
+    {
+      "icon": "lib_seen",
+      "title": "The stream engine knows your phone",
+      "text": "The chooser now reads the phone's own DV screen and decoder capabilities (and counts DV displays as HDR10-capable too), so Dolby Vision releases are no longer rejected or penalised on phones that can play them. Audio track selection, seek, speed and snapshots work in the DV path as before."
     },
     "And much more."
   ],
