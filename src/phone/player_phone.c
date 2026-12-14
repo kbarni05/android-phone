@@ -726,7 +726,7 @@ static float xray_panel_draw(float x, float y, float w, float lt) {
     y += 62;
     if (!ai_enabled()) { text_draw_wrapped(T("Add an AI key in Settings"), x + 14, y + 8, w - 28, 3, ph_font_px(23), 500, WHITE_A(155), 0, ALIGN_START, 34); return y + 80; }
     float cw = (w - 2 * 10) / 2, ch2 = 46;
-    for (int i = 0; i < AI_XR_N; i++) { float x2 = x + 10 + (i % 2) * (cw + 10), y2 = y + (i / 2) * (ch2 + 8); int sel = i == xrAi.mode;
+    for (int i = 0; i < AI_XR_N; i++) { float x2 = x + 10 + (i % 2) * (cw + 10), y2 = y + (i / 2) * (ch2 + 8); int sel = i == xrAi.mode && (xrAi.busy || xrAi.on); /* (nothing lit until asked) */
       gfx_rrect(x2, y2, cw, ch2, ch2 / 2, sel ? col_alpha(ACC, 0.85f) : WHITE_A(12)); gfx_ring(x2, y2, cw, ch2, ch2 / 2, 1.1f, sel ? col_alpha(ACC2, 0.7f) : WHITE_A(28));
       text_draw(ai_xray_label(i), x2 + cw / 2, y2 + (ch2 - text_line_height(ph_font_px(20))) / 2, ph_font_px(20), 700, sel ? ACC_FG : WHITE_A(220), 0, cw - 12, ALIGN_CENTER); phit(x2, y2, cw, ch2, a_xrai, i, 0); }
     y += 3 * (ch2 + 8) + 8;
