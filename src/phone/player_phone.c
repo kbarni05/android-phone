@@ -133,15 +133,16 @@ static char xrCNames[12][96], xrCRoles[12][96], xrCImgs[12][300]; static int xrC
 static double xrSTimes[32]; static char xrSNames[32][96]; static int xrSKinds[32], xrSN, xrSCur;
 static unsigned xrJumpTok;
 static ParGuide xrPg; static unsigned xrPgSess = 1, xrReveal; /* the Parents tab: the guide, what the viewer revealed, and the ask it belongs to */
-static struct { char text[2048]; int mode, on, busy; unsigned sess; } xrAi; /* the AI tab (BYOK): one answer at a time */
-static void on_xrai(int ok, const char *text, void *ud) { if ((unsigned)(uintptr_t)ud != xrAi.sess) return; xrAi.busy = 0; xrAi.on = 1; snprintf(xrAi.text, sizeof xrAi.text, "%s", (!ok && (!text || !*text)) ? T("AI request failed") : (text ? text : "")); }
+static struct { char text[2048]; int mode, on, busy, failed; unsigned tok, sess; } xrAi; /* the AI tab (BYOK): one answer at a time (failed: a tap asks again) */
+static void on_xrai(int ok, const char *text, void *ud) { if ((unsigned)(uintptr_t)ud != xrAi.sess) return; xrAi.busy = 0; xrAi.on = 1; xrAi.failed = !ok; xrAi.tok = 0; snprintf(xrAi.text, sizeof xrAi.text, "%s", (!ok && (!text || !*text)) ? T("AI request failed") : (text ? text : "")); }
 static void xr_ai_ask(int mode) {
   extern const char *player_name(void); extern const char *player_title_type(void); extern const char *player_title_id(void);
   extern int player_season(void), player_episode(void); extern double player_time(void);
-  if (!ai_enabled()) { xrAi.mode = mode; xrAi.busy = 0; xrAi.on = 1; snprintf(xrAi.text, sizeof xrAi.text, "%s", T("Add an AI key in Settings")); return; }
-  if (xrAi.on && xrAi.mode == mode && xrAi.text[0]) return;
-  xrAi.mode = mode; xrAi.on = 0; xrAi.busy = 1; xrAi.text[0] = 0; xrAi.sess++;
-  ai_xray(player_name(), player_title_type(), player_title_id(), player_season(), player_episode(), (int)(player_time() / 60), mode, on_xrai, (void *)(uintptr_t)xrAi.sess);
+  if (!ai_enabled()) { xrAi.mode = mode; xrAi.busy = 0; xrAi.on = 1; xrAi.failed = 1; snprintf(xrAi.text, sizeof xrAi.text, "%s", T("Add an AI key in Settings")); return; }
+  if (xrAi.on && !xrAi.failed && xrAi.mode == mode && xrAi.text[0]) return;
+  if (xrAi.tok) { ai_cancel(xrAi.tok); xrAi.tok = 0; }
+  xrAi.mode = mode; xrAi.on = 0; xrAi.busy = 1; xrAi.failed = 0; xrAi.text[0] = 0; xrAi.sess++;
+  xrAi.tok = ai_xray(player_name(), player_title_type(), player_title_id(), player_season(), player_episode(), (int)(player_time() / 60), mode, on_xrai, (void *)(uintptr_t)xrAi.sess);
 }
 static void on_xrpg(const ParGuide *g, void *ud) { if ((unsigned)(uintptr_t)ud != xrPgSess) return; if (g) xrPg = *g; }
 static void xr_pg_ask(void) { extern const char *player_title_id(void); const char *id = player_title_id(); if (!id || strncmp(id, "tt", 2)) return; xrPgSess++; xrPg.n = 0; xrReveal = 0; parental_get(id, on_xrpg, (void *)(uintptr_t)xrPgSess); }
@@ -256,7 +257,7 @@ static void a_jump(int dir, int b) { (void)b; if (!can_seek()) return; hold_for_
 static double aspAt = -9; static Tween aspK; /* the size just changed: its name shown a moment in its pill */
 static void a_size(int a, int b) { (void)a; (void)b; player_next_aspect(); keep(); aspAt = app_now(); }
 static void a_next(int a, int b) { (void)a; (void)b; player_next(); }
-static void a_panel(int kind, int b) { (void)b; if (panel == kind) { a_back(0, 0); return; } if (!panel) { orgR = pillR[kind == 3 ? 4 : kind]; srcF = -1; } infoRow = -1; tween_set(&infoA, 0); panel = kind; shownKind = kind; memset(&panV, 0, sizeof panV); memset(&panV2, 0, sizeof panV2); memset(&tabV, 0, sizeof tabV); subStyle = 0; if (kind == 10) { xrPersonOn = 0; xrTab = 0; xrReveal = 0; xrPg.n = 0; xr_pg_ask(); xrAi.text[0] = 0; xrAi.on = 0; xrAi.busy = 0; xrAi.sess++; }
+static void a_panel(int kind, int b) { (void)b; if (panel == kind) { a_back(0, 0); return; } if (!panel) { orgR = pillR[kind == 3 ? 4 : kind]; srcF = -1; } infoRow = -1; tween_set(&infoA, 0); panel = kind; shownKind = kind; memset(&panV, 0, sizeof panV); memset(&panV2, 0, sizeof panV2); memset(&tabV, 0, sizeof tabV); subStyle = 0; if (kind == 10) { xrPersonOn = 0; xrTab = 0; xrReveal = 0; xrPg.n = 0; xr_pg_ask(); if (xrAi.tok) ai_cancel(xrAi.tok); xrAi.text[0] = 0; xrAi.on = 0; xrAi.busy = 0; xrAi.failed = 0; xrAi.tok = 0; xrAi.sess++; }
   if (kind >= 1 && kind <= 4) player_tray_open(kind); else player_tray_close();
   { void ph_live_panel_state(int on); void ph_live_panel_open(Scroll *list); ph_live_panel_state(kind == 9); if (kind == 9) ph_live_panel_open(&panV); }
   tween_to(&panA, 1, 0.36f, EASE_WEB); keep(); }
