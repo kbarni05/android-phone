@@ -835,13 +835,14 @@ static const AiPreset AIP[] = {
 #define NAIP ((int)(sizeof AIP / sizeof AIP[0]))
 static int ai_preset(void) {
   const char *p = ai_provider(), *m = ai_model(), *u = ai_url();
-  for (int i = 0; i < NAIP; i++) if (!strcmp(AIP[i].prov, p) && !strcmp(AIP[i].model, m) && !strcmp(AIP[i].url[0] ? AIP[i].url : ai_url(), u)) return i;
+  for (int i = 0; i < NAIP; i++) if (!strcmp(AIP[i].prov, p) && !strcmp(AIP[i].model, m) && !strcmp(AIP[i].url[0] ? AIP[i].url : ai_default_url(AIP[i].prov), u)) return i;
   return -1;
 }
 static void ai_prov_pick(int i) {
   if (i < 0 || i >= NAIP) return;
-  /* another service's key is no key here (Gemini -> Gemini keeps it: same service, another model) */
-  const char *newUrl = AIP[i].url[0] ? AIP[i].url : ai_url();
+  /* another service's key is no key here (Gemini -> Gemini keeps it: same service, another model);
+     an empty preset URL means the provider's built-in endpoint, not whatever custom one was set */
+  const char *newUrl = AIP[i].url[0] ? AIP[i].url : ai_default_url(AIP[i].prov);
   int same = !strcmp(ai_provider(), AIP[i].prov) && !strcmp(ai_url(), newUrl);
   ai_set_config(AIP[i].prov, same ? store_get("aiKey", "") : "", AIP[i].model, AIP[i].url);
   pplat_haptic_k(HK_PICK, 0.7f); toast(T("AI provider saved"), 1800, NULL);
