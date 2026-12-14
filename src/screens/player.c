@@ -39,6 +39,10 @@
 #include "core/mkvsubs.h"
 #include "core/picsubs.h"
 #include "core/best.h"
+#ifdef SB_PHONE
+__attribute__((weak)) void video_dolby_hint(int on) { (void)on; } /* (real on Android: plat_phone_android.c -> the platform Dolby Vision player on a DV-capable phone) */
+__attribute__((weak)) int video_dolby_wanted(void) { return 1; } /* (already asked for: this stream's name said Dolby Vision) */
+#endif
 #include "core/trailer.h"
 #include "core/tmdb.h"
 #include "core/credits.h"
@@ -1277,7 +1281,24 @@ static void dts_conv_failed(const char *why) { /* the converted stream didn't pl
    is left to the TV (3 s of play without an error 200 teaches "yes", the error "no"); a track that can't play gives way
    to one that does, in the language of the default-audio setting, else the same language, else the first; with none,
    the reason is said once and the picture plays on */
+static int dvMkvTried; /* (a phone: the file's head checked once for Dolby Vision, to pick the platform player when the name didn't say) */
 static void dts_tick(void) {
+#ifdef SB_PHONE
+  /* a Dolby Vision file whose name did not say so (a phone with a DV screen and decoder): its own head knows:
+     hand it to the platform player from here, keeping the moment */
+  if (!dvMkvTried && mkv && mkv_listed(mkv)) {
+    dvMkvTried = 1; int el = 0, prof = mkv_dovi(mkv, &el);
+    if ((prof == 5 || prof == 7 || prof == 8) && !video_dolby_wanted()) {
+      extern int pplat_media_caps(void); int mc = pplat_media_caps();
+      if ((mc & 8) && (mc & 16)) {
+        video_dolby_hint(1); double at = video_time();
+        fprintf(stderr, "[dv] the file's own head: Dolby Vision profile %d%s: the platform player from %.0f s\n", prof, el ? " with EL" : "", at);
+        video_unload(); hls_conv_stop(); P.live = 0; P.liveT0 = 0; P.didResume = 0; P.curAud = -1; P.startAt = at > 1 ? at : P.startAt;
+        video_load(play_url()); return;
+      }
+    }
+  }
+#endif
   if (P.dts.conv) { dts_conv_tick(); return; }
   if (!P.dts.dvTried && mkv_listed(mkv) && dv7_convert("read in the file's head")) return;
   if (P.isTrailer || P.dts.gaveUp) return;
@@ -2659,6 +2680,7 @@ static void hand_draw(void) { if (handSnap.fbo && handA.v > 0.001f) gfx_image(ha
 static void np_stop(void);
 static void prepare(const char *vid, double startAt, int keepSubs) {
   resumeMsg[0] = 0; loadGen++; np_stop(); P.wrong = 0; /* (the next episode's pictures made ahead: kept, this one opens with them) */
+  dvMkvTried = 0;
   int again = P.open; char type[16]; snprintf(type, sizeof type, "%s", P.type);
   float artWas = again ? P.artA.v : 1; /* the art comes back from where it is (the page's .45 s), never at once */
   if (again && P.live && artWas < 0.999f) hand_snap();
@@ -2750,6 +2772,9 @@ static void play_stream(const Stream *s, const char *vid, double startAt) {
   P.st = *s; snprintf(P.url, sizeof P.url, "%s", s->url); snprintf(P.alt, sizeof P.alt, "%s", nextAlt); nextAlt[0] = 0;
   if ((s->hdrs[0] || s->rhdrs[0]) && !strncmp(s->url, "http", 4)) { hproxy_url(s->url, s->hdrs, s->rhdrs, P.url, sizeof P.url); fprintf(stderr, "[player] the stream wants its own headers: through %s\n", P.url); } /* every request for it carries them */
   char info[700]; sb_stream_info(s, info, sizeof info); snprintf(P.sname, sizeof P.sname, "%s", info); snprintf(P.saddon, sizeof P.saddon, "%s", s->addon);
+#ifdef SB_PHONE
+  { extern int pplat_media_caps(void); int mc = pplat_media_caps(); char hd[32] = ""; best_hdr_of(P.sname, hd, sizeof hd); video_dolby_hint(!strncmp(hd, "DV", 2) && (mc & 8) && (mc & 16)); } /* (a Dolby Vision stream on a DV-capable phone: the platform player) */
+#endif
   if (!P.isTrailer && strcmp(P.type, "other")) sb_remember_stream(P.id, P.vid, s); /* the torrent itself, resolved again next time */
   if (!P.isTrailer && !strcmp(P.type, "series")) best_show_remember(P.id, s); /* #4 Binge Release Affinity */
   if (!strncmp(P.url, "ytid:", 5)) { /* a YouTube video: found as the trailers are, behind the title art */

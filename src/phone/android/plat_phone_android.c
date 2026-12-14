@@ -148,7 +148,10 @@ int pplat_progress(char *key, int cap, double *pos, double *dur, int *state) {
    TV player's own controls draw over it. Its state is read once a frame (video_pump). ---- */
 static jmethodID vm(const char *name, const char *sig) { return sm(env(), name, sig); }
 
-static struct { long long st, pos, dur, buf, w, h, live; int stuck; } V; static char vErr[96]; static int surfW = 1, surfH = 1, vHasMedia; static double seekTo = -1; static Uint32 seekAt;
+static struct { long long st, pos, dur, buf, w, h, live; int stuck, dv; } V; static char vErr[96]; static int surfW = 1, surfH = 1, vHasMedia; static double seekTo = -1; static Uint32 seekAt;
+static int dvHint; /* the stream now loading says Dolby Vision (from the shared player's stream name, on a DV-capable phone) */
+void video_dolby_hint(int on) { dvHint = on != 0; }
+int video_dolby_wanted(void) { return dvHint; } /* (the stream's name already asked for the platform Dolby Vision player) */
 static void vcall(const char *name) { JNIEnv *e = env(); jmethodID m = vm(name, "()V"); if (m) (*e)->CallStaticVoidMethod(e, cls(e), m); }
 int video_init(const char *appId) { (void)appId; return 1; }
 void pplat_audio_mode(int mode) { JNIEnv *e = env(); jmethodID m = vm("vAudioMode", "(I)V"); if (m) (*e)->CallStaticVoidMethod(e, cls(e), m, (jint)mode); }
@@ -165,6 +168,7 @@ void video_load(const char *url) { fprintf(stderr, "[video] load %.160s\n", url)
   { const char *am = store_get("audioMode", "off"); pplat_audio_mode(!strcmp(am, "night") ? 2 : !strcmp(am, "dialogue") ? 1 : 0);
     const char *cm = store_get("netCacheMs", "auto"); pplat_set_cache(!strcmp(cm, "auto") ? 0 : atoi(cm)); }
   JNIEnv *e = env(); jmethodID m = vm("vLoad", "(Ljava/lang/String;Ljava/lang/String;J)V"); if (!m) return;
+  { jmethodID md = vm("vDolby", "(Z)V"); if (md) (*e)->CallStaticVoidMethod(e, cls(e), md, (jboolean)(dvHint != 0)); } /* (Dolby Vision -> the platform player when this phone has a DV screen and decoder) */
   const char *h = ""; /* a stream's own headers go through the app's local proxy (core/hproxy.c), as on the TV */
   jstring a = js(e, url), b = js(e, h); (*e)->CallStaticVoidMethod(e, cls(e), m, a, b, (jlong)0); (*e)->DeleteLocalRef(e, a); (*e)->DeleteLocalRef(e, b);
   memset(&V, 0, sizeof V); V.st = 1; vErr[0] = 0; vHasMedia = 1; seekTo = -1; }
@@ -238,8 +242,8 @@ static int vPic; int video_has_picture(void) { return vPic; } /* (a video output
 int video_partial_plane(void) { return 1; }
 void video_pump(void) {
   JNIEnv *e = env(); static jmethodID m; if (!m) m = vm("vPoll", "()[J"); if (!m || !vHasMedia) return;
-  jlongArray a = (*e)->CallStaticObjectMethod(e, cls(e), m); if (!a) return; jlong v[9] = { 0 }; jsize an = (*e)->GetArrayLength(e, a); (*e)->GetLongArrayRegion(e, a, 0, an < 9 ? an : 9, v); (*e)->DeleteLocalRef(e, a);
-  V.st = v[0]; V.dur = v[2]; V.w = v[4]; V.h = v[5]; V.live = v[6]; vPic = (int)v[8];
+  jlongArray a = (*e)->CallStaticObjectMethod(e, cls(e), m); if (!a) return; jlong v[10] = { 0 }; jsize an = (*e)->GetArrayLength(e, a); (*e)->GetLongArrayRegion(e, a, 0, an < 10 ? an : 10, v); (*e)->DeleteLocalRef(e, a);
+  V.st = v[0]; V.dur = v[2]; V.w = v[4]; V.h = v[5]; V.live = v[6]; vPic = (int)v[8]; V.dv = an > 9 ? (int)v[9] : 0;
   /* the clock: libVLC tells the time a few times a second, a little unevenly; the player sees a smooth clock that follows
      it and never steps back while playing (a seek sets it). A real wait: libVLC's own time not moving for 0.9 s. */
   static long long raw = -1; static Uint32 rawAt, lastTick; static double clk; Uint32 nowT = SDL_GetTicks(); double fdt = lastTick ? (nowT - lastTick) / 1000.0 : 0; lastTick = nowT;
@@ -255,7 +259,7 @@ void video_pump(void) {
   if (V.st == 6 && !vErr[0]) { jmethodID me = vm("vError", "()Ljava/lang/String;"); if (me) jstr_copy(e, (*e)->CallStaticObjectMethod(e, cls(e), me), vErr, sizeof vErr); }
 }
 int video_edge_colors(uint32_t *out4) { (void)out4; return 0; } /* (the picture is on its own surface under the app: the channel's colours light its box) */
-int video_hdr(char *out, int cap) { if (cap > 0) out[0] = 0; return 0; } /* Media3 picks the HDR path itself */
+int video_hdr(char *out, int cap) { if (cap > 0) out[0] = 0; if (V.dv && cap > 0) { snprintf(out, (size_t)cap, "Dolby Vision"); return 1; } return 0; } /* (Dolby Vision when the platform player runs it; else the stream's own name says) */
 /* this process: resident and swapped out, from /proc/self/status */
 void plat_mem_self(int *rssMb, int *swapMb) { *rssMb = *swapMb = -1; FILE *f = fopen("/proc/self/status", "r"); if (!f) return; char l[160];
   while (fgets(l, sizeof l, f)) { if (!strncmp(l, "VmRSS:", 6)) *rssMb = atoi(l + 6) / 1024; else if (!strncmp(l, "VmSwap:", 7)) *swapMb = atoi(l + 7) / 1024; } fclose(f); }

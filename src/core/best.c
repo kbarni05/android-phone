@@ -627,12 +627,12 @@ static int webos_major(void);
 int best_tv_lacks_dts(void) { if (webos_major() < 10 || plat_tv_year() < 2025) return 0; const cJSON *n = store_node("tvCaps2"); return !js_bool(n, "dtsCfg", 0); }
 static int webos_major(void) { const char *d = plat_device_name(), *p = d ? strstr(d, "webOS ") : NULL; return p ? atoi(p + 6) : 0; }
 #ifdef SB_PHONE
-static void *caps_worker(void *arg) { /* a phone: its own screen and libVLC; 4K only where the screen is that big (a tablet); HDR10 yes (Android tone-maps it on any screen), Dolby Vision no; DTS and TrueHD decoded by libVLC */
+static void *caps_worker(void *arg) { /* a phone: its own screen and decoders; libVLC for everything, the platform player for Dolby Vision on a DV screen + decoder; HDR10 yes where a 10-bit HEVC decoder and an HDR screen (HDR10 or DV); DTS and TrueHD decoded by libVLC */
   (void)arg; TvCaps c = FALLBACK; int lines = plat_panel_lines(); c.maxRes = lines >= 2000 ? 2160 : 1080; c.dts = 1; c.truehd = 1;
   { extern int pplat_media_caps(void); int m = pplat_media_caps(); /* the phone's own screen and decoders */
-    c.hdr = (m & 32) && (m & 1); /* HDR10: a 10-bit HEVC decoder and a screen that shows it (elsewhere it comes out washed out) */
-    c.dv = 0; /* libVLC decodes Dolby Vision's HEVC base alone: never Dolby Vision itself (a DV-only file's colours come out wrong) */
-    c.av1 = (m & 64) != 0; fprintf(stderr, "[best] phone: %d-line panel, up to %dp, HDR10 %s, 10-bit HEVC %s, AV1 %s (caps %d)\n", plat_panel_lines(), c.maxRes, (m & 1) ? "screen" : "no screen", (m & 32) ? "yes" : "no", c.av1 ? "yes" : "no", m); }
+    c.hdr = (m & 32) && (m & (1 | 8)); /* HDR10: a 10-bit HEVC decoder and a screen that shows HDR10 (or Dolby Vision: DV panels carry the HDR10 base too) */
+    c.dv = ((m & 8) && (m & 16)) ? 1 : 0; /* true Dolby Vision: a DV screen and a DV decoder -> the platform player path in VideoPlane (libVLC alone can't ask Android for the DV decoder) */
+    c.av1 = (m & 64) != 0; fprintf(stderr, "[best] phone: %d-line panel, up to %dp, HDR10 %s, Dolby Vision %s (screen %s, decoder %s), 10-bit HEVC %s, AV1 %s (caps %d)\n", plat_panel_lines(), c.maxRes, (m & (1 | 8)) ? "screen" : "no screen", c.dv ? "yes" : "no", (m & 8) ? "screen" : "no screen", (m & 16) ? "yes" : "no decoder", (m & 32) ? "yes" : "no", c.av1 ? "yes" : "no", m); }
   pthread_mutex_lock(&mailMu); mail.caps = c; mail.capsSure = 0; mail.dtsCfg = -1; mail.capsReady = 1; pthread_mutex_unlock(&mailMu); return NULL; }
 __attribute__((unused)) static void *caps_worker_tv(void *arg) {
 #else
