@@ -8,6 +8,7 @@
 #include <ctype.h>
 #include "phone/phone.h"
 #include "core/taste.h"
+#include "core/ai.h"
 #include "core/keys.h"
 #include "core/i18n.h"
 #include "core/json.h"
@@ -346,7 +347,8 @@ static void menu_play_(const Item *it, int pick) {
   if (pick) ph_streams_pick(it, vid, ep[0] ? ep : (it->epName[0] ? it->epName : NULL)); else ph_streams_show(it, vid, ep[0] ? ep : (it->epName[0] ? it->epName : NULL));
 }
 static struct { Item it; int n; struct { const char *icon; char label[96]; int what; } a[20]; double openAt; } M; /* openAt: the hold that opened it (its finger's lift picks nothing) */
-enum { A_PLAY, A_RESTART, A_DETAILS, A_LIB, A_SEEN, A_TRAILER, A_STREAMS, A_REVIEWS, A_PICK, A_DL, A_DISMISS, A_CHPLAY, A_CHSTREAMS, A_CHPIN, A_CHFORGET, A_MARKS, A_MORE };
+enum { A_PLAY, A_RESTART, A_DETAILS, A_LIB, A_SEEN, A_TRAILER, A_STREAMS, A_REVIEWS, A_PICK, A_DL, A_DISMISS, A_CHPLAY, A_CHSTREAMS, A_CHPIN, A_CHFORGET, A_MARKS, A_MORE, A_RECAP };
+static void ph_recap_show(const Item *it);
 static void m_add(int what, const char *icon, const char *label) { if (M.n < 20) { M.a[M.n].what = what; M.a[M.n].icon = icon; snprintf(M.a[M.n].label, 96, "%s", label); M.n++; } }
 /* the marks' row (Taste): Love, Like, Not for me as three pills, the one it has lit; a tap marks (the one it has: taken away) */
 static void mk_tap(int m, int b) { (void)b; if (ph_last_press() < M.openAt) return; int was = taste_mark(M.it.id), now = was == m ? TASTE_NONE : m; taste_set_mark(M.it.id, M.it.type, now);
@@ -375,6 +377,7 @@ static void m_act(int i, int b) { (void)b; if (i < 0 || i >= M.n) return; if (ph
     case A_SEEN: if (it.cw && !lib_is_marked_watched(&it)) { void ph_leave(const Item *it, int scope, int act); ph_leave(&it, 2, 2); break; } /* watched from Continue Watching: it leaves the row first */ { const cJSON *m = sb_meta_cached(it.type, it.id); lib_toggle_watched(&it, js_arr(m, "videos")); toast(lib_is_marked_watched(&it) ? T("Marked as watched") : T("Marked as unwatched"), 1600, NULL); card_mark_pop(it.id); app_refresh_boards(); if (SCR == SCR_DETAIL) detail_refresh_watched(); break; }
     case A_TRAILER: detail_trailer(it.type, it.id, it.name); break;
     case A_MORE: { DetailParams p; memset(&p, 0, sizeof p); p.it = it; app_go(SCR_SIM, &p, 0); break; } /* More like this: Similar, by Taste's ranking */
+    case A_RECAP: { ph_sheet_close(); ph_recap_show(&it); break; } /* spoiler-free "Previously on...", strictly before the episode */
     case A_REVIEWS: { void ph_title_to_reviews(void); DetailParams p; memset(&p, 0, sizeof p); p.it = it; app_go(SCR_DETAIL, &p, 0); ph_title_to_reviews(); break; } } } /* (its page, gliding down to its reviews) */
 static void on_mmeta(cJSON *m, void *ud) { (void)m; (void)ud; } /* (cached: the menu reads it as it draws) */
 static char mAge[16]; static unsigned mAgeSess;
@@ -427,6 +430,7 @@ void ph_menu_show(const Item *it) {
   m_add(A_SEEN, lib_is_marked_watched(it) ? "eyeOff" : "eye", T(lib_is_marked_watched(it) ? "Mark as unwatched" : "Mark as watched"));
   if (SB_TASTE_MARKS && !strncmp(it->id, "tt", 2)) m_add(A_MARKS, "tm_none", ""); /* (Taste: Love, Like, Not for me) */
   if (SB_TASTE_MORE && !it->ep) m_add(A_MORE, "similar", T("More like this"));
+  if (ai_enabled() && !strcmp(it->type, "series")) m_add(A_RECAP, "info", T("Previously on")); /* (only with a key; a quiet way to catch up) */
   if (trailer_available(m, it->id)) m_add(A_TRAILER, "trailer", T("Trailer"));
   if (!it->ep) m_add(A_REVIEWS, "d_award", T("Reviews"));
   if (it->cw || it->airAt > 0 || it->newEp) m_add(A_DISMISS, "close", T("Dismiss")); /* always the last (as the TV): out of Continue Watching until it is watched or marked again or a newer episode is out; out of Upcoming until the next episode is another */
@@ -688,10 +692,10 @@ void ph_supsheet_close(void) { if (ph_sheet_on()) ph_sheet_close(); }
    the taste marks, each with the line that says why. Only with a key (Settings > AI assistant); nothing is
    asked before a mood or a question is given. ---- */
 #include "core/ai.h"
-static struct { int mood, loading, empty, editing, gen, shown; AiPickList l; char err[160]; char q[160]; TEd ed; Scroll v; } AP;
+static struct { int mood, loading, empty, editing, gen, shown; unsigned tok; AiPickList l; char err[160]; char q[160]; TEd ed; Scroll v; } AP;
 static void ap_reply(int ok, const AiPickList *l, void *ud) {
   if ((int)(uintptr_t)ud != AP.gen) return;
-  AP.loading = 0; AP.empty = 0;
+  AP.loading = 0; AP.empty = 0; AP.tok = 0;
   if (ok && l) { AP.l = *l; AP.empty = l->n == 0; }
   else { AP.l.n = 0; AP.empty = 1; snprintf(AP.err, sizeof AP.err, "%s", l && l->err[0] ? l->err : T("AI request failed")); }
   AP.v.pos = 0; AP.v.vel = 0;
@@ -699,13 +703,14 @@ static void ap_reply(int ok, const AiPickList *l, void *ud) {
 static void ap_ask(const char *prompt) {
   if (!prompt || !*prompt) return;
   AP.gen++; AP.loading = 1; AP.empty = 0; AP.l.n = 0; AP.err[0] = 0;
+  if (AP.tok) { ai_cancel(AP.tok); AP.tok = 0; }
   if (!ai_enabled()) { AP.loading = 0; AP.empty = 1; snprintf(AP.err, sizeof AP.err, "%s", T("Add an AI key in Settings")); return; }
   AP.shown = 1;
-  ai_discover(prompt, ap_reply, (void *)(uintptr_t)AP.gen);
+  AP.tok = ai_discover(prompt, ap_reply, (void *)(uintptr_t)AP.gen);
 }
-static void ap_mood(int i, int b) { (void)b; if (i < 0 || i >= AI_MOOD_N) return; AP.mood = i; pplat_haptic_k(HK_TICK, 0.5f); ap_ask(ai_mood_prompt(i)); }
+static void ap_mood(int i, int b) { (void)b; if (i < 0 || i >= AI_MOOD_N) return; if (AP.editing) { AP.editing = 0; phone_keyboard(0); } AP.mood = i; pplat_haptic_k(HK_TICK, 0.5f); ap_ask(ai_mood_prompt(i)); }
 static void ap_open(int i, int b) { (void)b; if (i < 0 || i >= AP.l.n || !AP.l.picks[i].item.id[0]) return; Item it = AP.l.picks[i].item; ph_sheet_close(); app_open_item(&it); }
-static void ap_send(int a, int b) { (void)a; (void)b; AP.editing = 0; phone_keyboard(0); pplat_haptic_k(HK_PICK, 0.7f); ap_ask(AP.q); }
+static void ap_send(int a, int b) { (void)a; (void)b; if (!AP.q[0]) return; AP.editing = 0; phone_keyboard(0); AP.mood = -1; pplat_haptic_k(HK_PICK, 0.7f); ap_ask(AP.q); }
 static void ap_field(int a, int b) { (void)a; (void)b; AP.editing = 1; phone_keyboard(1); }
 static void ap_text(const char *t) { if (!AP.editing) return; ted_insert(&AP.ed, t); }
 static int ap_key(int k) {
@@ -752,6 +757,63 @@ static void ap_draw(float a) {
   gfx_clip_pop();
   AP.v.max = ry + AP.v.pos - lb; if (AP.v.max < 0) AP.v.max = 0; scroll_tick(&AP.v); ph_drag(0, lt, SB_W, lb - lt, &AP.v, 1);
 }
-static void ap_gone(void) { if (AP.editing) { AP.editing = 0; phone_keyboard(0); } AP.gen++; }
+static void ap_gone(void) { if (AP.editing) { AP.editing = 0; phone_keyboard(0); } if (AP.tok) { ai_cancel(AP.tok); AP.tok = 0; } AP.gen++; }
 static const PhSheet apSheet = { ap_draw, ap_key, ap_gone };
 void ph_ai_show(void) { if (!ai_enabled()) { toast(T("Add an AI key in Settings"), 2200, NULL); return; } AP.editing = 0; ph_sheet_open(&apSheet); }
+
+/* ---- Previously on...: the spoiler-free recap from a series' hold menu (only with a key, only when asked) ---- */
+static struct { Item it; char title[200], sub[32], text[2048]; int loading, gen; unsigned tok; Scroll v; } RC;
+static void rc_reply(int ok, const char *text, void *ud) {
+  if ((int)(uintptr_t)ud != RC.gen) return;
+  RC.loading = 0; RC.tok = 0;
+  snprintf(RC.text, sizeof RC.text, "%s", (!ok && (!text || !*text)) ? T("AI request failed") : (text ? text : ""));
+}
+static void rc_draw(float a) {
+  float h = SB_H - INS_T - 60; if (h > 820) h = 820;
+  float y = sheet_panel(h, a), w = SB_W - 2 * PAD;
+  float ty0 = y + 36;
+  text_draw(T("Previously on"), PAD + 4, ty0, F_SMALL, 800, ACC2, 1.2f, w, ALIGN_START);
+  ty0 += text_line_height(F_SMALL) + 8;
+  text_draw(RC.title, PAD + 4, ty0, F_H2, 800, TXT, -0.4f, w, ALIGN_START);
+  ty0 += text_line_height(F_H2) + 6;
+  if (RC.sub[0]) { text_draw(RC.sub, PAD + 4, ty0, F_SMALL, 700, ACC2, 0.2f, w, ALIGN_START); ty0 += text_line_height(F_SMALL) + 10; }
+  ty0 += 8;
+  float lb = y + h - INS_B - 20;
+  if (RC.loading) { spinner(SB_W / 2, ty0 + 56, 18); text_draw(T("Asking the AI\u2026"), SB_W / 2, ty0 + 92, F_SMALL, 500, TXT3, 0, w, ALIGN_CENTER); return; }
+  gfx_clip_push(0, ty0, SB_W, lb - ty0);
+  int nl = text_draw_wrapped(RC.text, PAD + 4, ty0 - RC.v.pos, w - 8, 80, F_BODY, 500, WHITE_A(232), 0, ALIGN_START, F_BODY + 9);
+  RC.v.max = nl * (F_BODY + 9) - (lb - ty0) + 8; if (RC.v.max < 0) RC.v.max = 0;
+  gfx_clip_pop();
+  scroll_tick(&RC.v); ph_drag(0, ty0, SB_W, lb - ty0, &RC.v, 1);
+}
+static void rc_gone(void) { if (RC.tok) { ai_cancel(RC.tok); RC.tok = 0; } RC.gen++; }
+static const PhSheet rcSheet = { rc_draw, NULL, rc_gone };
+static void ph_recap_show(const Item *it) {
+  if (!it || !it->id[0]) return;
+  RC.it = *it; RC.gen++; if (RC.tok) { ai_cancel(RC.tok); RC.tok = 0; }
+  RC.loading = 1; RC.text[0] = 0; RC.sub[0] = 0; snprintf(RC.title, sizeof RC.title, "%s", it->name); RC.v.pos = 0; RC.v.vel = 0;
+  ph_sheet_open(&rcSheet);
+  if (!ai_enabled()) { RC.loading = 0; snprintf(RC.text, sizeof RC.text, "%s", T("Add an AI key in Settings")); return; }
+  int sn = 0, ep = 0;
+  if (it->videoId[0]) { const char *c = strrchr(it->videoId, ':'); if (c && c > it->videoId) { ep = atoi(c + 1); const char *q = c - 1; while (q > it->videoId && *q != ':') q--; if (*q == ':') sn = atoi(q + 1); } }
+  else {
+    const cJSON *m = sb_meta_cached(it->type, it->id), *vids = m ? js_arr(m, "videos") : NULL;
+    int nv = vids ? cJSON_GetArraySize(vids) : 0, n = 0;
+    if (nv > 0) {
+      int *w = calloc((size_t)nv, sizeof *w); cJSON *lit = lib_get(it->id);
+      if (w && (lit || tw_on())) lib_ep_watched_map(lit, vids, w);
+      int lastS = 0, lastE = 0, found = 0; const cJSON *v;
+      cJSON_ArrayForEach(v, vids) {
+        if (n >= nv) break;
+        int s = (int)js_num(v, "season", 0), e = (int)js_num(v, "episode", 0); if (s <= 0 || e <= 0) { n++; continue; }
+        lastS = s; lastE = e;
+        if (!found && w && !w[n]) { sn = s; ep = e; found = 1; }
+        n++;
+      }
+      if (!found && lastS > 0) { sn = lastS; ep = lastE; }
+      free(w);
+    }
+  }
+  if (sn > 0 && ep > 0) snprintf(RC.sub, sizeof RC.sub, "S%d E%d", sn, ep);
+  RC.tok = ai_recap(it->name, it->id, sn, ep, rc_reply, (void *)(uintptr_t)RC.gen);
+}
