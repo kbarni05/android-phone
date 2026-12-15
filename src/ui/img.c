@@ -412,7 +412,7 @@ void img_pump(void) {
     if (sent && (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / hz > (BUD > UP_BUDGET ? 8.0 : 6.0)) return; /* first uploads also allocate: time counts too */
     pthread_mutex_lock(&mu); Img *im = done_pop(); pthread_mutex_unlock(&mu);
     if (!im) return;
-    if (im->px && (im->tex || !im->wantTex)) { free(im->px); im->px = NULL; continue; } /* a reload for the colours only, or nobody draws it */
+    if (im->px && (im->tex || !im->wantTex || (!im->pin && !im->urgent && frameNo - im->lastUse > 90))) { free(im->px); im->px = NULL; if (!im->tex) im->wantTex = 0; continue; } /* off-screen >1.5s, colours-only, or already uploaded */
     if (!im->px) continue;
     long bytes = (long)im->pw * im->ph * im->pch;
     long cap = im->urgent ? UP_URGENT : BUD;
