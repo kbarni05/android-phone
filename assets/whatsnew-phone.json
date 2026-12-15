@@ -1,15 +1,15 @@
 {
-  "version": "1.2.44",
+  "version": "1.2.45",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Comprehensive QoL & Stability Update",
-      "text": "Made Sleep Timer & A-B Loop HUD pills 1-tap interactive, enabled horizontal swipe on player panel tabs & addon chips, added scrollable full reviews and per-item Recent Search delete. Fixed post-Dolby Vision libVLC watch recovery, stall Try Another Source tap when OSD is hidden, double-tap seek counter, Back closing floating cards, X-Ray AI box sizing, download reorder index syncing, and sensor/Activity cleanup."
+      "title": "Major Memory Optimization & UI Polish",
+      "text": "Cut phone GPU texture VRAM by ~44% (1.5x thumbnail scale cap), freed seek-preview textures on player exit & fixed W×H allocation, trimmed metadata cache (200→48) and subtitle cache BSS (~9 MB saved), and wired sp_trim + text_gc into memory guard. Added chapter ticks, gold bookmark dot & chapter title on phone seekbar, 2×2 Liquid Glass Quick Pills in Tools, REMUX stream badge, live Ends at HH:MM on Detail pages, frosted CW new-episode pills, and live Display/Ambient preview card in Settings."
     },
     {
       "icon": "trakt",
-      "title": "1-Tap Browser Trakt Sign-In (Google / Email)",
-      "text": "Direct OAuth 2.0 via stremioorigin://trakt deep link — tap Sign in with Trakt, log in with Google or email/password on trakt.tv, and jump straight back into the app with zero code entry."
+      "title": "Comprehensive QoL & Stability Update",
+      "text": "1-tap interactive Sleep Timer & A-B Loop HUD pills, swipeable player panel tabs, scrollable full reviews, post-Dolby Vision libVLC recovery, and sensor/Activity cleanup."
     },
     "And much more."
   ],

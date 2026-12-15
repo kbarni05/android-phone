@@ -12,6 +12,7 @@
 #include "core/ai.h"
 #include "core/keys.h"
 #include "core/i18n.h"
+#include "core/store.h"
 #include "core/json.h"
 #include "core/trailer.h"
 #include "ui/text.h"
@@ -380,7 +381,19 @@ static void draw(void) { ph_fly_ready(&D.it);
       gfx_scale_pop(); hit_act(x, y, w, h, fn[i], 0, 0); x += w + gap; }
     pv.max = (x - x0) - gap - (SB_W - 2 * PAD); if (pv.max < 0) pv.max = 0; y += h + 28;
     if (best_on()) { const char *hl = T("Plays the best stream. Hold Play to choose one"); float hw = SB_W - 2 * PAD - 36; int nl = text_wrap_count(hl, hw, 2, F_TINY, 600, 0); if (nl < 1) nl = 1; float lh = text_line_height(F_TINY); /* (two lines where a language needs them: never cut) */
-      icon_draw("lib_sort", PAD, y - 14, 26, TXT3); text_draw_wrapped(hl, PAD + 36, y - 14 + 13 - lh / 2.0f, hw, 2, F_TINY, 600, TXT3, 0, ALIGN_START, lh); y += 30 + (nl - 1) * lh; } }
+      icon_draw("lib_sort", PAD, y - 14, 26, TXT3); text_draw_wrapped(hl, PAD + 36, y - 14 + 13 - lh / 2.0f, hw, 2, F_TINY, 600, TXT3, 0, ALIGN_START, lh); y += 30 + (nl - 1) * lh; }
+    { int rmin = resume && ci.leftMin >= 1 ? (int)(ci.leftMin + 0.5f) : (D.meta ? atoi(js_str(D.meta, "runtime", "0")) : 0);
+      if (rmin > 0 && rmin < 600) {
+        time_t et = time(NULL) + (time_t)rmin * 60; struct tm lt; memset(&lt, 0, sizeof lt); localtime_r(&et, &lt);
+        char hm[16]; if (!strcmp(store_get("clockFormat", "24"), "12")) { int h12 = lt.tm_hour % 12; if (!h12) h12 = 12; snprintf(hm, sizeof hm, "%d:%02d %s", h12, lt.tm_min, lt.tm_hour >= 12 ? "PM" : "AM"); }
+        else snprintf(hm, sizeof hm, "%02d:%02d", lt.tm_hour, lt.tm_min);
+        const char *etx = T1("Ends at {t}", "t", hm);
+        float ew = text_width(etx, F_TINY, 700, 0) + 32, eh = 38;
+        gfx_rrect(PAD, y - 8, ew, eh, eh / 2, WHITE_A(12));
+        gfx_ring(PAD, y - 8, ew, eh, eh / 2, 1.0f, col_alpha(ACC2 | 0xff000000u, 0.45f));
+        text_draw(etx, PAD + ew / 2, y - 8 + (eh - text_line_height(F_TINY)) / 2.0f, F_TINY, 700, WHITE_A(222), 0, 0, ALIGN_CENTER);
+        y += eh + 6;
+      } } }
   { static Tween da; static unsigned g; if (g != D.gen) { g = D.gen; tween_set(&da, 0); } tween_to(&da, D.it.description[0] ? 1 : 0, 0.4f, EASE_CSS_EASE); tween_tick(&da, phDt);
     float dw = wide ? SB_W * 0.48f : SB_W - 2 * PAD; int nb = wide ? (ph_tabw() ? 3 : 2) : 4;
     if (D.it.description[0]) {
