@@ -1,10 +1,10 @@
 {
-  "version": "1.2.41",
+  "version": "1.2.42",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Reworked AI Engine & Verified Public Presets",
-      "text": "Switched the default Gemini model to verified Gemini 2.5 Flash (with automatic migration), unified the preset catalog across Phone and TV, auto-normalized local Ollama/LM Studio endpoints, and added a quiet Previously On recap button on series pages."
+      "title": "Gemini 4 Hydrogen Default & Reworked AI Engine",
+      "text": "Restored Gemini 4 Hydrogen as the default Gemini model (with Gemini 4 Neon & Gemini 3.1 Pro presets, thinking levels, and full thinking-token budgets) alongside the reworked thread-safe QR setup, metadata-grounded X-Ray AI, and Ollama/LM Studio URL normalization."
     },
     {
       "icon": "info",
