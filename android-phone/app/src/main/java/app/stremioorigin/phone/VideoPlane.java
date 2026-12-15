@@ -79,7 +79,7 @@ public final class VideoPlane {
             m.setAudioStreamType(android.media.AudioManager.STREAM_MUSIC);
             m.setVolume(mpVol, mpVol);
             m.setOnPreparedListener(p -> { if (p != pmp) return; dur = p.getDuration(); vw = p.getVideoWidth(); vh = p.getVideoHeight();
-                state = 2; dvPlaying = true; live = 1; posAt = System.nanoTime(); evPic = true; ev("Dolby Vision: platform player ready (" + vw + "x" + vh + ", " + dur + " ms)");
+                state = userPaused ? 3 : 2; dvPlaying = true; live = 1; posAt = System.nanoTime(); evPic = true; ev("Dolby Vision: platform player ready (" + vw + "x" + vh + ", " + dur + " ms)");
                 applySize();
                 try { if (!userPaused) p.start(); } catch (Throwable e) { }
                 try { if (startMs > 0) { if (Build.VERSION.SDK_INT >= 26) p.seekTo(startMs, android.media.MediaPlayer.SEEK_CLOSEST_SYNC); else p.seekTo((int)startMs); } } catch (Throwable e) { }
@@ -169,7 +169,7 @@ public final class VideoPlane {
 
     private static void ensure() {
         MainActivity a = MainActivity.self;
-        if (a == null) return; if (vlc != null) { if (player == null) fresh(); return; } /* (made once; after a stream was let go, only a new player) */
+        if (a == null) return; if (vlc != null) { if (player == null) { fresh(); ui.removeCallbacks(watch); ui.postDelayed(watch, 2000); ui.removeCallbacks(pictureWatch); ui.postDelayed(pictureWatch, 500); } return; } /* (made once; after a stream was let go, a new player and its watches) */
         ArrayList<String> o = new ArrayList<>();
         o.add("--audio-time-stretch"); o.add("--avcodec-skiploopfilter=0"); o.add("--avcodec-skip-frame=0"); o.add("--avcodec-skip-idct=0"); o.add("--no-avcodec-corrupted"); /* (the edges of the blocks smoothed; a picture missing what it is built on is dropped, never shown as coloured blocks: a start, a seek, a torrent catching up) */
         o.add("--network-caching=1500"); o.add("--deinterlace=0"); o.add("--no-sub-autodetect-file");
@@ -318,7 +318,8 @@ public final class VideoPlane {
     private static boolean legacyVideo() { try { org.videolan.libvlc.interfaces.IMedia m = player.getMedia(); if (m == null) return false; try { for (int i = 0; i < m.getTrackCount(); i++) { org.videolan.libvlc.interfaces.IMedia.Track t = m.getTrack(i);
         if (t != null && t.type == org.videolan.libvlc.interfaces.IMedia.Track.Type.Video && t.codec != null) { String c = (t.codec + " " + (t.originalCodec != null ? t.originalCodec : "")).toLowerCase(java.util.Locale.ROOT); /* libVLC names them ("Xvid MPEG-4 Video", "MPEG-1/2 Video") */
           if (c.contains("mpeg-4 video") || c.contains("xvid") || c.contains("divx") || c.contains("h263") || c.contains("h.263") || c.contains("wmv") || c.contains("windows media video") || c.contains("vc-1") || c.contains("mpeg-1/2 video") || c.contains("mpeg-2 video")) return true; } } } finally { m.release(); } } catch (Throwable e) { } return false; }
-    public static void liveRejoin() { run(() -> { if (lastUrl == null) return; if (useMp) { userPaused = false; loadPlatform(lastUrl, "", 0); return; } if (player != null) { userPaused = false; open(lastUrl, 0); } }); } /* a live broadcast after a pause: opened again, at the live edge */
+    private static String lastHeaders = "";
+    public static void liveRejoin() { run(() -> { if (lastUrl == null) return; if (useMp) { userPaused = false; loadPlatform(lastUrl, lastHeaders, 0); return; } if (player != null) { userPaused = false; open(lastUrl, 0); } }); } /* a live broadcast after a pause: opened again, at the live edge */
     static volatile boolean liveSrc; /* a live broadcast: opened again, it joins it where it is now */
     private static void reopen(long atMs) { if (useMp || player == null || lastUrl == null) return; int spu = spuWanted; open(lastUrl, liveSrc ? 0 : atMs); if (spu != -2) { spuWanted = spu; } }
     private static void open(String url, long startMs) {
@@ -339,7 +340,7 @@ public final class VideoPlane {
         try { IVLCVout out = player.getVLCVout(); if (out.areViewsAttached()) out.detachViews(); out.setVideoView(view); out.attachViews(layoutL); if (view.getWidth() > 0 && view.getHeight() > 0) out.setWindowSize(view.getWidth(), view.getHeight()); } catch (Throwable e) { }
         if (!userPaused) player.play(); }
     public static void load(final String url, final String headers, final long startMs) {
-        userPaused = false; evOpenAt = System.nanoTime(); evPic = false; evBufAt = 0; run(() -> { lastUrl = url; retries = 0; stalls = 0;
+        userPaused = false; evOpenAt = System.nanoTime(); evPic = false; evBufAt = 0; run(() -> { lastUrl = url; lastHeaders = headers != null ? headers : ""; retries = 0; stalls = 0;
             if (dolbyHint && dvCapable() && loadPlatform(url, headers, startMs)) return; /* (Dolby Vision on a DV-capable phone) */
             loadVlc(url, headers, startMs);
         });
@@ -424,8 +425,8 @@ public final class VideoPlane {
         float z = modeK("zoom"), v = pinchFrom * k; if (v < 1) v = 1 - (1 - v) * 0.3f; if (v > z) v = z + (v - z) * 0.3f; /* past the ends: it gives a little */
         pinchK = v; view.setScaleX(v); view.setScaleY(v); }); }
     /* the size the pinch ended nearest, among fit, fill and zoom (scales compared by ratio) */
-    public static String pinchEnd(float k) { if (view == null) return sizeMode; float v = pinchFrom * k; String best = "fit"; double bd = 1e9;
-        for (String m : new String[] { "fit", "fill", "zoom" }) { double d = Math.abs(Math.log(v / modeK(m))); if (d < bd) { bd = d; best = m; } }
+    public static String pinchEnd(float k) { if (view == null) return sizeMode; float v = pinchFrom * k; if (v <= 0.01f) v = 1f; String best = "fit"; double bd = 1e9;
+        for (String m : new String[] { "fit", "fill", "zoom" }) { float mk = modeK(m); if (mk <= 0.01f) mk = 1f; double d = Math.abs(Math.log(v / mk)); if (d < bd) { bd = d; best = m; } }
         run(() -> pinchK = -1); return best; }
     /* where the picture goes: libVLC fits it in the whole screen itself (the view covers it, as in VLC for Android); the
        native side's rectangle only tells the screen's size */
@@ -513,6 +514,12 @@ public final class VideoPlane {
     /* how the phone is held (its sensor, whatever the screen is locked to): 1 upright, 0 sideways, -1 flat or not known;
        upright counts only when the phone turns by itself (auto-rotate on) */
     private static volatile int held = -1; private static android.view.OrientationEventListener heldL;
+    public static void pauseSensors(boolean pause) {
+        run(() -> { if (heldL == null) return; try { if (pause) heldL.disable(); else if (heldL.canDetectOrientation()) heldL.enable(); } catch (Throwable e) { } });
+    }
+    public static void clearActivityRefs() {
+        run(() -> { if (heldL != null) { try { heldL.disable(); } catch (Throwable e) { } heldL = null; } view = null; });
+    }
     public static int held() {
         MainActivity a = MainActivity.self; if (a == null) return -1;
         if (heldL == null) { run(() -> { if (heldL != null) return; heldL = new android.view.OrientationEventListener(a) { @Override public void onOrientationChanged(int d) {
