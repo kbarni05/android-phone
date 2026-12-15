@@ -4530,6 +4530,20 @@ int  player_waiting_picture(void) { return P.phWait; } /* loading, buffering or 
 int  player_prompt(const char **b0, const char **b1, float *fill) { if (!P.open || !P.live || !P.prompt.k) return 0; *b0 = P.prompt.nbtn > 0 ? P.prompt.b[0].lb : ""; *b1 = P.prompt.nbtn > 1 ? P.prompt.b[1].lb : "";
   *fill = P.prompt.autoN && P.prompt.adur > 0 ? (float)fmin(1, (now_() - P.prompt.t0) / P.prompt.adur) : -1; return P.prompt.k; }
 void player_prompt_go(int i) { prompt_go(i); }
+int  player_prompt_next_info(char *art, size_t aCap, char *se, size_t sCap, char *title, size_t tCap, int *leftSec) {
+  if (!P.open || !P.live || P.prompt.k != 3) return 0;
+  if (P.next.has) {
+    if (art && aCap) snprintf(art, aCap, "%s", P.next.thumb[0] ? P.next.thumb : P.bg);
+    if (se && sCap) snprintf(se, sCap, "%s", P.next.se);
+    if (title && tCap) snprintf(title, tCap, "%s", P.next.title);
+  } else if (P.coll.has) {
+    if (art && aCap) snprintf(art, aCap, "%s", P.coll.bg[0] ? P.coll.bg : P.coll.poster);
+    if (se && sCap) snprintf(se, sCap, "%s", P.coll.part);
+    if (title && tCap) snprintf(title, tCap, "%s", P.coll.name);
+  } else return 0;
+  if (leftSec) *leftSec = P.prompt.autoN && P.prompt.adur > 0 ? (int)ceil(fmax(0, P.prompt.adur - (now_() - P.prompt.t0))) : -1;
+  return 1;
+}
 /* the subtitle on, as a short language code ("FR"); "" when off */
 void player_sub_code(char *out, size_t cap) { out[0] = 0; const char *l = NULL; int i;
   if (!strncmp(P.curSub, "emb:", 4)) { int nn = atoi(P.curSub + 4); for (i = 0; i < P.nEmb; i++) if (P.emb[i].idx == nn) l = P.emb[i].lang; }
