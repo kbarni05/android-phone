@@ -1,15 +1,15 @@
 {
-  "version": "1.2.46",
+  "version": "1.2.47",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Next Up Episode Preview Card, X-Ray Follow-Up Chips & BSS Trim",
-      "text": "Added a Liquid Glass Next Up card with rounded episode still thumbnail and circular countdown ring above the credits prompt, 1-tap follow-up prompt chips under X-Ray AI answers, and deduplicated WATCH_MAX static buffers (~1.3 MB permanent RAM saved)."
+      "title": "Deep Performance, CPU & Cache Optimization",
+      "text": "Cached phone seekbar chapter/bookmark lookup and Detail Ends-at formatting (zero redundant per-frame work), moved 512 KB player snapshot buffer to lazy heap allocation freed on exit, dropped stale off-screen decoded posters before GPU upload, swept expired SC/KEPT stream caches & text measurement caches, and cleared idle texture pools automatically."
     },
     {
       "icon": "trakt",
-      "title": "Memory/VRAM Optimization & UI Polish",
-      "text": "Cut phone GPU texture VRAM by ~44%, freed seek-preview textures on player exit, trimmed metadata/subtitle caches, added chapter ticks & titles on seekbar, 2×2 Liquid Glass Quick Pills, REMUX badge, live Ends at HH:MM, and live Display/Ambient preview."
+      "title": "Next Up Episode Preview Card, X-Ray Follow-Up Chips & VRAM Trim",
+      "text": "Liquid Glass Next Up card with rounded episode still & countdown ring, 1-tap X-Ray AI follow-up chips, ~44% phone GPU VRAM savings, and ~10 MB static BSS RAM savings."
     },
     "And much more."
   ],

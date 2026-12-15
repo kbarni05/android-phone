@@ -1177,6 +1177,12 @@ static double sc_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &
 static const cJSON *sc_get(const char *url) { double t = sc_now(); for (int i = 0; i < 24; i++) if (SC[i].streams && t - SC[i].at < 600 && !strcmp(SC[i].url, url)) return SC[i].streams; return NULL; }
 static void sc_put(const char *url, const cJSON *streams) { if (!url[0] || !cJSON_IsArray(streams) || !cJSON_GetArraySize(streams)) return; int k = -1; for (int i = 0; i < 24; i++) if (!strcmp(SC[i].url, url)) k = i; if (k < 0) { k = scNext; scNext = (scNext + 1) % 24; }
   cJSON_Delete(SC[k].streams); snprintf(SC[k].url, sizeof SC[k].url, "%s", url); SC[k].streams = cJSON_Duplicate(streams, 1); SC[k].at = sc_now(); }
+void sb_trim_caches(int aggressive) {
+  Uint32 now = SDL_GetTicks(); double t = sc_now();
+  for (int i = 0; i < KEPT_N; i++) if (KEPT[i].arr && (aggressive || now - KEPT[i].at >= 600000)) { cJSON_Delete(KEPT[i].arr); KEPT[i].arr = NULL; KEPT[i].at = 0; }
+  for (int i = 0; i < 24; i++) if (SC[i].streams && (aggressive || t - SC[i].at >= 600)) { cJSON_Delete(SC[i].streams); SC[i].streams = NULL; SC[i].url[0] = 0; SC[i].at = 0; }
+  if (aggressive) { for (int i = 0; i < SSUBS_CAP; i++) { free(ssubs[i].subs); ssubs[i].subs = NULL; ssubs[i].n = 0; ssubs[i].h = 0; } }
+}
 static unsigned streamTok;
 static void streams_answer(StreamPart *p, const cJSON *arr) {
   StreamReq *r = p->req; const cJSON *s;

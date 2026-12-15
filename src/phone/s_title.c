@@ -384,10 +384,15 @@ static void draw(void) { ph_fly_ready(&D.it);
       icon_draw("lib_sort", PAD, y - 14, 26, TXT3); text_draw_wrapped(hl, PAD + 36, y - 14 + 13 - lh / 2.0f, hw, 2, F_TINY, 600, TXT3, 0, ALIGN_START, lh); y += 30 + (nl - 1) * lh; }
     { int rmin = resume && ci.leftMin >= 1 ? (int)(ci.leftMin + 0.5f) : (D.meta ? atoi(js_str(D.meta, "runtime", "0")) : 0);
       if (rmin > 0 && rmin < 600) {
-        time_t et = time(NULL) + (time_t)rmin * 60; struct tm lt; memset(&lt, 0, sizeof lt); localtime_r(&et, &lt);
-        char hm[16]; if (!strcmp(store_get("clockFormat", "24"), "12")) { int h12 = lt.tm_hour % 12; if (!h12) h12 = 12; snprintf(hm, sizeof hm, "%d:%02d %s", h12, lt.tm_min, lt.tm_hour >= 12 ? "PM" : "AM"); }
-        else snprintf(hm, sizeof hm, "%02d:%02d", lt.tm_hour, lt.tm_min);
-        const char *etx = T1("Ends at {t}", "t", hm);
+        static int cRmin = -1, cH12 = -1; static long cMin = -1; static unsigned cIg; static char etx[48];
+        time_t nowT = time(NULL); long curM = (long)(nowT / 60); int h12 = !strcmp(store_get("clockFormat", "24"), "12");
+        if (rmin != cRmin || curM != cMin || h12 != cH12 || cIg != i18n_gen()) {
+          cRmin = rmin; cMin = curM; cH12 = h12; cIg = i18n_gen();
+          time_t et = nowT + (time_t)rmin * 60; struct tm lt; memset(&lt, 0, sizeof lt); localtime_r(&et, &lt);
+          char hm[16]; if (h12) { int hr = lt.tm_hour % 12; if (!hr) hr = 12; snprintf(hm, sizeof hm, "%d:%02d %s", hr, lt.tm_min, lt.tm_hour >= 12 ? "PM" : "AM"); }
+          else snprintf(hm, sizeof hm, "%02d:%02d", lt.tm_hour, lt.tm_min);
+          snprintf(etx, sizeof etx, "%s", T1("Ends at {t}", "t", hm));
+        }
         float ew = text_width(etx, F_TINY, 700, 0) + 32, eh = 38;
         gfx_rrect(PAD, y - 8, ew, eh, eh / 2, WHITE_A(12));
         gfx_ring(PAD, y - 8, ew, eh, eh / 2, 1.0f, col_alpha(ACC2 | 0xff000000u, 0.45f));

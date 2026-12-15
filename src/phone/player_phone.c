@@ -57,6 +57,17 @@ extern int  player_sub_search(const char *q, int max, double *times, char (*line
 extern void player_xray_stream(char *vidInfo, size_t vCap, char *audInfo, size_t aCap, char *subInfo, size_t sCap, char *netInfo, size_t nCap);
 float pplat_brightness(float set); float pplat_volume(float set); void pplat_rate(float r); void pplat_haptic(void);
 static struct { float x, y, w, h; } stallR;
+static unsigned char *snapPx; /* lazy 512x256x4 snapshot buffer: freed on player reset instead of permanent 512 KB BSS */
+static struct { char vid[SB_VID]; double dur, at, t[32]; char nm[32][96]; int k[32], n; } scCache;
+static void sc_cache_refresh(double d) {
+  extern const char *player_vid(void);
+  const char *v = player_vid(); if (!v) v = "";
+  double now = app_now();
+  if (strcmp(scCache.vid, v) != 0 || fabs(scCache.dur - d) > 1.0 || now - scCache.at > 1.5) {
+    snprintf(scCache.vid, sizeof scCache.vid, "%s", v); scCache.dur = d; scCache.at = now;
+    int cur = -1; scCache.n = player_xray_scenes(32, scCache.t, scCache.nm, scCache.k, &cur);
+  }
+}
 
 /* ---- what can be tapped this frame (the last one registered wins) ---- */
 typedef void (*PFn)(int a, int b);
@@ -194,7 +205,7 @@ static int holdBoost; static float holdPrevSpeed = 1; static double holdDownAt; 
 static void a_tool(int a, int b) { (void)b; pplat_haptic_k(HK_TICK, 0.6f); keep();
   if (a == 1) player_sleep_cycle();
   else if (a == 2) { a_back(0, 0); player_instant_replay(); }
-  else if (a == 3) { a_back(0, 0); player_scene_bookmark(); }
+  else if (a == 3) { a_back(0, 0); player_scene_bookmark(); scCache.vid[0] = 0; }
   else if (a == 4) player_oled_dim_cycle();
   else if (a == 5) { a_back(0, 0); player_sub_jump(-1); }
   else if (a == 6) player_ab_loop_toggle();
@@ -1578,14 +1589,13 @@ void phone_player_draw(void) {
         }
         gfx_rrect(ax - 2.5f, by - th / 2 - 9, 5, th + 18, 2.5f, RGB(251, 191, 36));
       }
-      /* Chapter ticks & gold scene bookmark dot on phone seekbar */
-      double sct[32]; char scn[32][96]; int sck[32], scc = -1;
-      int nsc = player_xray_scenes(32, sct, scn, sck, &scc);
-      for (int q = 0; q < nsc; q++) {
-        if (sct[q] <= 0.5 || sct[q] >= d - 0.5) continue;
-        float sx2 = x0 + bw * clampf((float)(sct[q] / d), 0, 1);
-        if (sck[q] == 2) { gfx_circle(sx2, by, 7.5f, RGBA(251, 191, 36, 240)); gfx_ring(sx2 - 7.5f, by - 7.5f, 15.0f, 15.0f, 7.5f, 1.5f, WHITE_A(225)); }
-        else if (sck[q] == 1) { gfx_rrect(sx2 - 1.5f, by - th / 2 - 2, 3.0f, th + 4, 1.5f, WHITE_A(175)); }
+      /* Chapter ticks & gold scene bookmark dot on phone seekbar (cached) */
+      sc_cache_refresh(d);
+      for (int q = 0; q < scCache.n; q++) {
+        if (scCache.t[q] <= 0.5 || scCache.t[q] >= d - 0.5) continue;
+        float sx2 = x0 + bw * clampf((float)(scCache.t[q] / d), 0, 1);
+        if (scCache.k[q] == 2) { gfx_circle(sx2, by, 7.5f, RGBA(251, 191, 36, 240)); gfx_ring(sx2 - 7.5f, by - 7.5f, 15.0f, 15.0f, 7.5f, 1.5f, WHITE_A(225)); }
+        else if (scCache.k[q] == 1) { gfx_rrect(sx2 - 1.5f, by - th / 2 - 2, 3.0f, th + 4, 1.5f, WHITE_A(175)); }
       } }
     { static LgSpring knPress = { 0, 0 }; static float knLastX, knStr;
       float kx = x0 + bw * pd;
@@ -1598,8 +1608,8 @@ void phone_player_draw(void) {
     int stripped = G.mode == 4 && !lv && prev_strip(t, 0, 0, seekK.v > 0.01f ? 1 : 0); /* (the picture in the middle, its neighbours either side) */
     if (G.mode == 4 && !lv && !stripped) {
       char bt[24], chTitle[96] = ""; fmt(t, bt, sizeof bt);
-      if (d > 0) { double sct[32]; char scn[32][96]; int sck[32], scc = -1; int nsc = player_xray_scenes(32, sct, scn, sck, &scc);
-        for (int q = 0; q < nsc; q++) if (sck[q] == 1 && sct[q] <= t) snprintf(chTitle, sizeof chTitle, "%s", scn[q]); }
+      if (d > 0) { sc_cache_refresh(d);
+        for (int q = 0; q < scCache.n; q++) if (scCache.k[q] == 1 && scCache.t[q] <= t) snprintf(chTitle, sizeof chTitle, "%s", scCache.nm[q]); }
       float tw1 = text_width(bt, 34, 800, 0), tw2 = chTitle[0] ? fminf(text_width(chTitle, 21, 600, 0), 420.0f) : 0;
       float w = fmaxf(tw1, tw2) + 44, h = chTitle[0] ? 94.0f : 64.0f, bx = clampf(x0 + bw * pd - w / 2, 20, SB_W - 20 - w), py0 = by - 48 - h;
       pglass(bx, py0, w, h, chTitle[0] ? 24 : 32, BLACK_A(100), BLACK_A(190), 0, 0); gfx_ring(bx, py0, w, h, chTitle[0] ? 24 : 32, 1.5f, WHITE_A(60));
@@ -1681,7 +1691,8 @@ void phone_player_draw(void) {
     int wantGlass = a > 0.01f || frost;
     int wantAmb = ambWantBars && !wantGlass && play && (app_now() - ambSnapAt >= 0.25);
     if ((wantGlass || wantAmb || ambWantBars) && player_live()) { void video_snap_ask(int w, int h); int video_snap_take(unsigned char *rgba, int cap, int *w, int *h);
-      static unsigned char px[512 * 256 * 4]; int sw = 0, sh = 0; extern float ph_vid_rect[4];
+      if (!snapPx) snapPx = malloc(512 * 256 * 4);
+      int sw = 0, sh = 0; extern float ph_vid_rect[4];
       if (wantGlass) {
         int W = (int)((ph_vid_rect[2] > 1 ? ph_vid_rect[2] : SB_W) / 4), H = (int)((ph_vid_rect[3] > 1 ? ph_vid_rect[3] : SB_H) / 4); if (W > 512) W = 512; if (H > 256) H = 256;
         video_snap_ask(W, H);
@@ -1689,9 +1700,9 @@ void phone_player_draw(void) {
         ambSnapAt = app_now();
         video_snap_ask(64, 36); /* ultra-lightweight 64x36 frame for real-time Ambilight edge colors (~9 KB @ 4 Hz) */
       }
-      if (video_snap_take(px, sizeof px, &sw, &sh)) {
-        if (ambWantBars) amb_sample_frame(px, sw, sh);
-        if (wantGlass) { ph_glass_picture_live(px, sw, sh); if (frost) ph_glass_picture(px, sw, sh); }
+      if (snapPx && video_snap_take(snapPx, 512 * 256 * 4, &sw, &sh)) {
+        if (ambWantBars) amb_sample_frame(snapPx, sw, sh);
+        if (wantGlass) { ph_glass_picture_live(snapPx, sw, sh); if (frost) ph_glass_picture(snapPx, sw, sh); }
       } } }
   /* swiped down: the picture drops a little and the whole player fades to nothing (its controls, its words, the
      film); let go far enough and it fades the rest of the way, then closes behind the dark; else it comes back */
@@ -1926,5 +1937,5 @@ float phone_player_close_geo(float *tx, float *ty, float *sc, float *r) { *tx = 
 int phone_player_leaving(void) { return cMode >= 3; } /* (let go far enough: on its way out) */
 int phone_player_close_dir(void) { return cDir; }
 int phone_player_closing(void) { extern int player_from_preview(void); return cF > 0.0005f && player_from_preview(); } /* (the player fades to nothing: no page drawn under it) */ /* the page under it shows while it is swiped away */
-void phone_player_reset(void) { ambHasLive = 0; ambWantBars = 0; ambSnapAt = 0; holdBoost = 0; holdDownAt = 0; stallR.w = 0; xrQuoteQ[0] = 0; xrQN = 0; xrPersonOn = 0; xrConfirmWork = -1; dlOpen = 0; tween_set(&dlyA, 0); tween_set(&posA, 0); heldT = -1; seekAt = 0; pplat_rate(1.0f); { extern void pplat_orient_mode(int mode); const char *om = store_get("playerOrient", "landscape"); pplat_orient_mode(!strcmp(om, "auto") ? 1 : !strcmp(om, "portrait") ? 2 : 0); void pplat_fullscreen(int on); pplat_fullscreen(1); } { extern int phPlayerLayout; void phone_relayout(void); phPlayerLayout = 1; phone_relayout(); } seekHeld = 0; tween_set(&seekDim, 0); closeShade = 0; cF = cV = cDX = cTX = cTY = cR = 0; cS = 1; cMode = 0; sentVol = -1; video_drag(0, 0, 1); { void video_size_mode(const char *mode); video_size_mode(player_aspect()); } locked = 0; panel = 0; tween_set(&panA, 0); ui_show(0); speed = 1; vBoost = 1; video_set_volume(100, 0); memset(&TD, 0, sizeof TD); openAt = app_now(); }
+void phone_player_reset(void) { free(snapPx); snapPx = NULL; scCache.vid[0] = 0; scCache.n = 0; ambHasLive = 0; ambWantBars = 0; ambSnapAt = 0; holdBoost = 0; holdDownAt = 0; stallR.w = 0; xrQuoteQ[0] = 0; xrQN = 0; xrPersonOn = 0; xrConfirmWork = -1; dlOpen = 0; tween_set(&dlyA, 0); tween_set(&posA, 0); heldT = -1; seekAt = 0; pplat_rate(1.0f); { extern void pplat_orient_mode(int mode); const char *om = store_get("playerOrient", "landscape"); pplat_orient_mode(!strcmp(om, "auto") ? 1 : !strcmp(om, "portrait") ? 2 : 0); void pplat_fullscreen(int on); pplat_fullscreen(1); } { extern int phPlayerLayout; void phone_relayout(void); phPlayerLayout = 1; phone_relayout(); } seekHeld = 0; tween_set(&seekDim, 0); closeShade = 0; cF = cV = cDX = cTX = cTY = cR = 0; cS = 1; cMode = 0; sentVol = -1; video_drag(0, 0, 1); { void video_size_mode(const char *mode); video_size_mode(player_aspect()); } locked = 0; panel = 0; tween_set(&panA, 0); ui_show(0); speed = 1; vBoost = 1; video_set_volume(100, 0); memset(&TD, 0, sizeof TD); openAt = app_now(); }
 int phone_player_ui(void) { return !locked && uiA.to > 0.5f; } /* the bar and pills are up: the subtitles step above them */
