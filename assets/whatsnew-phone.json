@@ -1,15 +1,15 @@
 {
-  "version": "1.2.42",
+  "version": "1.2.43",
   "items": [
+    {
+      "icon": "trakt",
+      "title": "1-Tap Browser Trakt Sign-In (Google / Email)",
+      "text": "Reworked Trakt login with direct OAuth 2.0 via stremioorigin://trakt deep link — tap Sign in with Trakt, log in with Google or email/password on trakt.tv, and jump straight back into the app with zero code entry. Also fixed the dead Connect Trakt button and synced Trakt credentials via Cloud Sync."
+    },
     {
       "icon": "ph_spark",
       "title": "Gemini 4 Hydrogen Default & Reworked AI Engine",
-      "text": "Restored Gemini 4 Hydrogen as the default Gemini model (with Gemini 4 Neon & Gemini 3.1 Pro presets, thinking levels, and full thinking-token budgets) alongside the reworked thread-safe QR setup, metadata-grounded X-Ray AI, and Ollama/LM Studio URL normalization."
-    },
-    {
-      "icon": "info",
-      "title": "Metadata-Grounded X-Ray AI & Cleaner Answers",
-      "text": "X-Ray AI now uses each title's exact year, genres, cast, synopsis, and current episode context, strips Gemini thought parts and <think> tags, and shows real provider errors during connection tests."
+      "text": "Gemini 4 Hydrogen default with shared preset catalog, metadata-grounded X-Ray AI, and subtle series Recap pill."
     },
     "And much more."
   ],

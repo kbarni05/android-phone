@@ -81,8 +81,7 @@ static float rowY;
 static float gx, gw, gTop, gH, rres = 200; /* rres: room kept on the right (a value, a switch, a chevron) */ static int gRow, gRows;
 static void tk_link(int a, int b);
 static int tkLinking;
-static void page_act(int p, int b) { (void)b; S.page = p;
-  if (p == P_TRAKT && !tkLinking && scrobble_state() != TRAKT_LINKED && trakt_client_id()[0]) tk_link(0, 0); } /* Trakt not connected: its code comes at once (no Connect step first) */
+static void page_act(int p, int b) { (void)b; S.page = p; }
 static void card(float x, float y, float w, float h) { ph_glass(x, y, w, h, 28, RGBA(16, 14, 22, 92)); } /* glass, as the bar's pills: the page blurred under it, a light rim */
 static float grp_h(float y, float h) { gx = PAD; gw = SB_W - 2 * PAD; gTop = y; gRows = 1; gRow = 0; gH = h; card(gx, y, gw, gH); return y; }
 static float grp(float y, int rows) { gx = PAD; gw = SB_W - 2 * PAD; gTop = y; gRows = rows; gRow = 0; gH = rows * RH;
@@ -633,28 +632,78 @@ static float main_list(float y) {
 static int page_parent(int p) { return p == P_ROWS ? P_LOOK : P_MAIN; }
 static void s_list(void) { float y = INS_T + 150 - S.v[P_MAIN].pos; nsw = nch = 0; phone_col_push(1100); main_list(y); phone_col_pop(); s_head(T("Settings"), S.v[P_MAIN].pos); } /* (in its column, as when shown: no jump as it lands) */
 /* a page's own rows (the list, Playback, Subtitles...): drawn where it is, or under the one swiped back from */
-/* Trakt: connected once with its device code (the code shown big, Trakt's page opened with it copied), then a switch
-   for what you watch and a way out */
+/* Trakt: 1-tap browser OAuth (Google / Email+Password via stremioorigin://trakt) or activation code fallback */
+#define TRAKT_REDIRECT "stremioorigin://trakt"
+extern int pplat_take_trakt_code(char *out, size_t cap);
 static double tkAt;
+static int tkExchanging;
+static void tk_oauth_done(int ok, const char *err, void *ud) {
+  (void)ud; tkExchanging = 0;
+  if (ok) { tkLinking = 0; traktrows_forget(); tw_forget(); board_invalidate(); pplat_haptic_k(HK_POP, 1); toast(T("Connected to Trakt"), 2200, NULL); }
+  else toast(err && *err ? err : T("Couldn\xe2\x80\x99t connect to Trakt. Try again"), 3200, NULL);
+}
+static void tk_oauth_act(int a, int b) {
+  (void)a; (void)b;
+  char url[512];
+  if (!scrobble_oauth_url(TRAKT_REDIRECT, url, sizeof url)) { toast(T("Add a Trakt Client ID first"), 2400, NULL); return; }
+  pplat_haptic_k(HK_PICK, 0.7f);
+  if (!pplat_open_url(url)) toast(url, 3000, NULL);
+}
 static void tk_ready(int ok, void *ud) { (void)ud; if (!ok) { tkLinking = 0; toast(T("Couldn\xe2\x80\x99t reach Trakt"), 2400, NULL); return; } tkLinking = 2; tkAt = app_now(); SDL_SetClipboardText(scrobble_link_code()); }
 static void tk_link(int a, int b) { (void)a; (void)b; tkLinking = 1; scrobble_link_start(tk_ready, NULL); }
 static void tk_open(int a, int b) { (void)a; (void)b; SDL_SetClipboardText(scrobble_link_code()); if (!pplat_open_url(scrobble_link_url())) toast(scrobble_link_url(), 3000, NULL); }
+static void tk_apps_act(int a, int b) { (void)a; (void)b; pplat_open_url("https://trakt.tv/oauth/applications/new"); }
+static void tk_id_paste(int a, int b) {
+  (void)a; (void)b; char *clip = SDL_GetClipboardText();
+  if (clip && trakt_set_credentials(clip, NULL)) { pplat_haptic_k(HK_POP, 0.8f); toast(T("Trakt Client ID saved"), 2000, NULL); }
+  else toast(T("Copy a valid Trakt Client ID to the clipboard first"), 2600, NULL);
+  if (clip) SDL_free(clip);
+}
+static void tk_sec_paste(int a, int b) {
+  (void)a; (void)b; char *clip = SDL_GetClipboardText();
+  if (clip && trakt_set_credentials(NULL, clip)) { pplat_haptic_k(HK_POP, 0.8f); toast(T("Trakt Client Secret saved"), 2000, NULL); }
+  else toast(T("Copy a valid Trakt Client Secret to the clipboard first"), 2600, NULL);
+  if (clip) SDL_free(clip);
+}
+static void tk_cred_clear(int a, int b) { (void)a; (void)b; scrobble_unlink(); trakt_key_clear(); board_invalidate(); toast(T("The Trakt id is gone"), 2000, NULL); }
 static int sbGo; /* (defined with the swipe back below) */
 static void tk_off(int a, int b) { (void)a; (void)b; if (tkLinking) { scrobble_link_cancel(); tkLinking = 0; sbGo = 1; return; } /* (cancelled: back to Settings, as it came) */ scrobble_unlink(); board_invalidate(); toast(T("Trakt is disconnected"), 2000, NULL); }
-static float trakt_page(float y) { int st = scrobble_state();
-  if (tkLinking == 2) { int r = scrobble_link_poll(); if (r == 1) { tkLinking = 0; traktrows_forget(); tw_forget(); board_invalidate(); pplat_haptic_k(HK_POP, 1); } /* (connected: Trakt's rows on Home, never another account's kept copy first) */ else if (r < 0) { tkLinking = 0; toast(scrobble_link_error(), 3000, NULL); } }
-  if (!trakt_client_id()[0]) { grp(y, 1); act_row(y, "trakt", RGB(0x64, 0x38, 0xd0), T("Connect Trakt"), NULL, NULL, 0); return grp_end(); }
-  if (tkLinking) { /* the code, big, and Trakt's page with it */
+static float trakt_page(float y) {
+  int st = scrobble_state();
+  { char code[160]; if (pplat_take_trakt_code(code, sizeof code)) { tkExchanging = 1; toast(T("Signing in to Trakt\xe2\x80\xa6"), 2200, NULL); scrobble_exchange_code(code, TRAKT_REDIRECT, tk_oauth_done, NULL); } }
+  if (tkLinking == 2) { int r = scrobble_link_poll(); if (r == 1) { tkLinking = 0; traktrows_forget(); tw_forget(); board_invalidate(); pplat_haptic_k(HK_POP, 1); } else if (r < 0) { tkLinking = 0; toast(scrobble_link_error(), 3000, NULL); } }
+  if (!trakt_client_id()[0]) {
+    grp(y, 3);
+    act_row(y, "trakt", RGB(0x64, 0x38, 0xd0), T("Open Trakt API Apps"), T("Redirect URI: stremioorigin://trakt"), tk_apps_act, 0); y += RH;
+    act_row(y, "ph_link", TINT_GOLD, T("Paste Trakt Client ID"), T("Synced automatically via Cloud Sync"), tk_id_paste, 0); y += RH;
+    act_row(y, "ph_link", TINT_BLUE, T("Paste Trakt Client Secret"), T("Required for browser sign-in"), tk_sec_paste, 0);
+    return grp_end();
+  }
+  if (tkExchanging) {
+    float h = 210; grp_h(y, h); spinner(SB_W / 2, y + 76, 18);
+    text_draw(T("Signing in to Trakt\xe2\x80\xa6"), SB_W / 2, y + 132, F_BODY, 700, TXT, 0, SB_W - 2 * PAD - 40, ALIGN_CENTER);
+    return y + h + 24;
+  }
+  if (tkLinking) { /* activation code fallback */
     float h = 300; grp_h(y, h); const char *code = tkLinking == 2 ? scrobble_link_code() : "";
     if (code[0]) text_draw(code, SB_W / 2, y + 60, F_H1 + 16, 900, TXT, 4, 0, ALIGN_CENTER); else spinner(SB_W / 2, y + 90, 18);
     button(PAD + 40, y + h - 120, SB_W - 2 * PAD - 80, 80, "trakt", T("Open Trakt"), 1, tk_open, 0, 0); y += h + 30;
-    grp(y, 1); act_row(y, NULL, 0, T("Cancel"), NULL, tk_off, 0); return grp_end(); }
-  if (st == TRAKT_LINKED) { int rows = !traktrows_official(); /* (the account's own Trakt addon gives the rows: no second set, no switch) */
+    grp(y, 1); act_row(y, NULL, 0, T("Cancel"), NULL, tk_off, 0); return grp_end();
+  }
+  if (st == TRAKT_LINKED) { int rows = !traktrows_official();
     grp(y, 4 + rows); sw_row(y, T("Track what you watch"), scrobble_user()[0] ? scrobble_user() : NULL, "traktScrobble", 1); y += RH;
     sw_row(y, T("Watched marks from Trakt"), NULL, "traktMarks", 1); y += RH; sw_row(y, T("Continue Watching from Trakt"), NULL, "traktCw", 1); y += RH;
     if (rows) { sw_row(y, T("Trakt rows on Home"), NULL, "traktRows", 1); y += RH; }
-    act_row(y, NULL, 0, T("Disconnect Trakt"), NULL, tk_off, 0); return grp_end(); }
-  grp(y, 1); act_row(y, "trakt", RGB(0x64, 0x38, 0xd0), st == TRAKT_RELINK ? T("Connect Trakt again") : T("Connect Trakt"), NULL, tk_link, 0); return grp_end(); }
+    act_row(y, NULL, 0, T("Disconnect Trakt"), NULL, tk_off, 0); return grp_end();
+  }
+  int hasSec = trakt_has_secret(), custom = !trakt_builtin();
+  grp(y, 2 + (custom ? (hasSec ? 1 : 2) : 0));
+  act_row(y, "trakt", RGB(0x64, 0x38, 0xd0), st == TRAKT_RELINK ? T("Sign in with Trakt again") : T("Sign in with Trakt"), T("Quick Google or email login in browser"), hasSec ? tk_oauth_act : tk_link, 0); y += RH;
+  act_row(y, "ph_link", TINT_BLUE, T("Sign in with activation code"), T("Enter an 8-character code on trakt.tv/activate"), tk_link, 0); y += RH;
+  if (custom && !hasSec) { act_row(y, "ph_link", TINT_GOLD, T("Paste Trakt Client Secret"), T("Enables 1-tap browser login"), tk_sec_paste, 0); y += RH; }
+  if (custom) { act_row(y, "ph_trash", TINT_RED, T("Remove the Trakt id"), NULL, tk_cred_clear, 0); y += RH; }
+  return grp_end();
+}
 /* ---- Cloud Settings Sync (Google Drive / GitHub Secret Gist / Cloudflare Workers) ---- */
 void setsync_on_applied(void) {
   const char *am = store_get("audioMode", "off");

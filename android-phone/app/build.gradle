@@ -18,8 +18,8 @@ android {
         applicationId 'app.stremioorigin.phone'
         minSdk 24
         targetSdk 35
-        versionCode 10242 /* x*10000 + y*100 + z: always above the last (the train: 1.2) */
-        versionName '1.2.42'
+        versionCode 10243 /* x*10000 + y*100 + z: always above the last (the train: 1.2) */
+        versionName '1.2.43'
     }
 
     compileOptions {

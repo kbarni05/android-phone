@@ -301,6 +301,19 @@ void pplat_dl_finished(const char *title, const char *text) { void pplat_dl_fini
 void pplat_dl_finished2(const char *title, const char *text, const char *art) { JNIEnv *e = env(); jmethodID m = vm("dlFinished", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"); if (!m) return; jstring a = js(e, title), b = js(e, text), c = js(e, art); (*e)->CallStaticVoidMethod(e, cls(e), m, a, b, c); (*e)->DeleteLocalRef(e, a); (*e)->DeleteLocalRef(e, b); (*e)->DeleteLocalRef(e, c); }
 void pplat_ask_notifications(void) { static int asked; if (asked) return; asked = 1; vcall("askNotifications"); }
 int pplat_take_open_downloads(void) { JNIEnv *e = env(); jmethodID m = vm("takeOpenDownloads", "()Z"); return m ? (*e)->CallStaticBooleanMethod(e, cls(e), m) : 0; }
+int pplat_take_trakt_code(char *out, size_t cap) {
+  if (out && cap) out[0] = 0;
+  JNIEnv *e = env(); jmethodID m = sm(e, "takeTraktCode", "()Ljava/lang/String;"); if (!m) return 0;
+  jstring s = (jstring)(*e)->CallStaticObjectMethod(e, cls(e), m);
+  if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return 0; }
+  if (!s) return 0;
+  const char *u = (*e)->GetStringUTFChars(e, s, NULL);
+  int ok = 0;
+  if (u && *u && out && cap) { snprintf(out, cap, "%s", u); ok = 1; }
+  if (u) (*e)->ReleaseStringUTFChars(e, s, u);
+  (*e)->DeleteLocalRef(e, s);
+  return ok;
+}
 
 /* an Android TV's own remote (Google's): open our app on it, pair once with the code it shows (AtvRemote.java). They
    block: the cast thread calls them */
