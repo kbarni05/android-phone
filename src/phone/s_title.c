@@ -142,7 +142,7 @@ static void list_act(int a, int b) { (void)a; (void)b; lib_toggle(&D.it); if (li
 static void trailer_act(int a, int b) { (void)a; (void)b; detail_trailer(D.it.type, D.it.id, D.it.name); }
 /* the mark's pill: none, Love, Like, Not for me, none again (Taste); its icon turns and the colour fills as Watched's */
 static void mark_act(int a, int b) { (void)a; (void)b; int was = taste_mark(D.it.id), m = taste_next_mark(was); taste_set_mark(D.it.id, D.it.type, m); pplat_haptic_k(m == TASTE_NONE ? HK_TICK : HK_POP, 0.6f); ph_mark_toast(was, m); app_refresh_boards(); }
-static void seen_act(int a, int b) { (void)a; (void)b; lib_toggle_watched(&D.it, js_arr(D.meta, "videos")); toast(lib_is_marked_watched(&D.it) ? T("Marked as watched") : T("Marked as unwatched"), 1600, NULL); cJSON *lit = lib_get(D.it.id); if (lit && D.watched) lib_ep_watched_map(lit, js_arr(D.meta, "videos"), D.watched); app_refresh_boards(); }
+static void seen_act(int a, int b) { (void)a; (void)b; lib_toggle_watched(&D.it, js_arr(D.meta, "videos")); toast(lib_is_marked_watched(&D.it) ? T("Marked as watched") : T("Marked as unwatched"), 1600, NULL); free(D.watched); D.watched = watched_map(); app_refresh_boards(); }
 static void face_act(int i, int b) { (void)b; if (i < 0 || i >= D.ncast) return; if (!D.faceId[i][0] && D.tid[i]) { credits_person_imdb(D.tid[i], on_person_id, (void *)(((uintptr_t)(D.gen & 0xffffff) << 8) | (uintptr_t)i)); return; } if (!D.faceId[i][0]) { toast(T("Not sure who this is yet"), 1600, NULL); return; }
   DetailParams p; memset(&p, 0, sizeof p); snprintf(p.it.type, sizeof p.it.type, "person"); snprintf(p.it.id, sizeof p.it.id, "%s", D.faceId[i]); snprintf(p.it.name, sizeof p.it.name, "%s", D.cast[i]); snprintf(p.it.poster, sizeof p.it.poster, "%s", D.face[i]); app_go(SCR_SIM, &p, 0); } /* (their photo with them: their page's pill holds it) */
 static void similar_act(int a, int b) { (void)a; (void)b; DetailParams p; memset(&p, 0, sizeof p); p.it = D.it; app_go(SCR_SIM, &p, 0); }
@@ -181,17 +181,21 @@ static float src_logo(const char *s, float x, float cy, float h) {
   uint32_t c = src_col(s); gfx_circle(x + h * 0.3f, cy, h * 0.3f, c); text_draw(s, x + h * 0.7f, cy - text_line_height(ts) / 2.0f, ts, 700, TXT2, 0, 0, ALIGN_START); return h * 0.7f + text_width(s, ts, 700, 0);
 }
 /* a review read in full: a sheet with its source, its writer and all its words */
-static int revOpen = -1;
+static int revOpen = -1; static Scroll revSheetV;
 static void rev_sheet_draw(float a) {
   const Reviews *R = reviews_get(D.it.type, D.it.id, 0, 0); if (revOpen < 0 || revOpen >= R->nc) { ph_sheet_close(); return; } const RevComment *c = &R->c[revOpen];
-  float cw = SB_W - 2 * PAD; int nl = text_wrap_count(c->text, cw, 40, F_BODY, 400, 0); float h = 220 + nl * 36 + INS_B + 40; if (h > SB_H - INS_T - 40) h = SB_H - INS_T - 40;
+  float cw = SB_W - 2 * PAD; int nl = text_wrap_count(c->text, cw, 120, F_BODY, 400, 0); float contentH = nl * 36.0f + 40.0f;
+  float h = 130.0f + contentH + INS_B; float maxH = SB_H - INS_T - 40; if (h > maxH) h = maxH;
   float y = sheet_panel(h, a), lx = PAD; lx += src_logo(c->from, PAD, y + 60, 40) + 16;
   text_draw(c->user, lx, y + 60 - text_line_height(F_BODY + 2) / 2.0f, F_BODY + 2, 800, TXT, 0, SB_W - PAD - lx - 100, ALIGN_START);
   if (c->score > 0) { char sc[8]; snprintf(sc, sizeof sc, "%d", c->score); float bw = text_width(sc, F_BODY, 800, 0) + 30; gfx_rrect(SB_W - PAD - bw, y + 38, bw, 44, 14, col_alpha(ACC, 0.3f)); text_draw(sc, SB_W - PAD - bw / 2, y + 60 - text_line_height(F_BODY) / 2.0f, F_BODY, 800, ACC3, 0, 0, ALIGN_CENTER); }
-  gfx_clip_push(0, y + 110, SB_W, h - 110 - INS_B); text_draw_wrapped(c->text, PAD, y + 120, cw, 40, F_BODY, 400, WHITE_A(225), 0, ALIGN_START, 36); gfx_clip_pop();
+  float viewH = h - 110 - INS_B;
+  revSheetV.max = contentH > viewH ? contentH - viewH : 0;
+  ph_drag(0, y + 110, SB_W, viewH, &revSheetV, 1); scroll_tick(&revSheetV);
+  gfx_clip_push(0, y + 110, SB_W, viewH); text_draw_wrapped(c->text, PAD, y + 120 - revSheetV.pos, cw, 120, F_BODY, 400, WHITE_A(225), 0, ALIGN_START, 36); gfx_clip_pop();
 }
 static const PhSheet revSheet = { rev_sheet_draw, NULL, NULL };
-static void rev_open(int i, int b) { (void)b; const Reviews *R = reviews_get(D.it.type, D.it.id, 0, 0); if (i < 0 || i >= R->nc) return; if (R->c[i].spoiler && !spoilOpen[i]) { spoilOpen[i] = 1; return; } revOpen = i; ph_sheet_open(&revSheet); }
+static void rev_open(int i, int b) { (void)b; const Reviews *R = reviews_get(D.it.type, D.it.id, 0, 0); if (i < 0 || i >= R->nc) return; if (R->c[i].spoiler && !spoilOpen[i]) { spoilOpen[i] = 1; return; } revOpen = i; memset(&revSheetV, 0, sizeof revSheetV); ph_sheet_open(&revSheet); }
 static Scroll revS;
 /* opened to read its reviews (a hold menu's Reviews): the page comes in as usual, then glides down to them, following
    them while what is above them (episodes, faces) settles */

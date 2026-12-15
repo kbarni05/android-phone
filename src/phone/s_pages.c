@@ -226,12 +226,15 @@ static void lib_draw(void) {
     /* the order: a pill with the count under the name (or live finish time for <=90m / <=120m); scrolled, it gathers into a round button at the top right */
     char n[16], line[120]; snprintf(n, sizeof n, "%d", L.counts[L.filter]);
     if (L.filter == 9) {
-      int md = atoi(store_get("upcomingDays", "14")); if (md < 3 || md > 60) md = 14;
+      int md = atoi(store_get("upcomingDays", "30")); if (md < 3 || md > 90) md = 30;
       char ds[12]; snprintf(ds, sizeof ds, "%d", md);
       snprintf(line, sizeof line, "%s  \xc2\xb7  %s", T1("{n} titles", "n", n), T1("Next {n} days", "n", ds));
     } else if (L.filter == 7 || L.filter == 8) {
-      int mins = L.filter == 7 ? 90 : 120; time_t et = time(NULL) + mins * 60; struct tm *lt = localtime(&et);
-      snprintf(line, sizeof line, "%s  \xc2\xb7  %s %02d:%02d", T1("{n} titles", "n", n), T("Ends by"), lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0);
+      int mins = L.filter == 7 ? 90 : 120; time_t et = time(NULL) + mins * 60; struct tm lt; memset(&lt, 0, sizeof lt); localtime_r(&et, &lt);
+      if (!strcmp(store_get("clockFormat", "24"), "12")) {
+        int h12 = lt.tm_hour % 12; if (h12 == 0) h12 = 12;
+        snprintf(line, sizeof line, "%s  \xc2\xb7  %s %d:%02d %s", T1("{n} titles", "n", n), T("Ends by"), h12, lt.tm_min, lt.tm_hour >= 12 ? "PM" : "AM");
+      } else snprintf(line, sizeof line, "%s  \xc2\xb7  %s %02d:%02d", T1("{n} titles", "n", n), T("Ends by"), lt.tm_hour, lt.tm_min);
     } else snprintf(line, sizeof line, "%s  \xc2\xb7  %s", T1("{n} titles", "n", n), T(LS_LB[lib_sort_key()]));
     float tw = text_width(line, F_SMALL, 700, 0), w0 = tw + 76, h0 = 54, x0 = SB_W / 2 - w0 / 2, y0 = INS_T + 108;
     float d = 76, x1 = libNameX + libGrpW / 2 + 12, y1 = ty + text_line_height((int)px) / 2.0f - d / 2;
@@ -615,6 +618,10 @@ static void q_hist_save(const char *q) {
   store_set("searchHistory", out);
 }
 static void q_hist_clear(int a, int b) { (void)a; (void)b; store_set("searchHistory", ""); pplat_haptic_k(HK_TICK, 0.5f); }
+static void q_hist_del(int idx, int b) { (void)b; char hist[8][64]; int nh = q_hist_load(hist); if (idx < 0 || idx >= nh) return;
+  char out[512] = ""; size_t o = 0; int kept = 0;
+  for (int i = 0; i < nh; i++) if (i != idx) o += snprintf(out + o, sizeof out - o, "%s%s", kept++ ? "|" : "", hist[i]);
+  store_set("searchHistory", out); pplat_haptic_k(HK_TICK, 0.5f); }
 static void q_type_act(int i, int b) { (void)b; if (Q.typeFilter == i) return; Q.typeFilter = i; Q.v.pos = 0; Q.v.vel = 0; pplat_haptic_k(HK_TICK, 0.5f); }
 static void q_got(ItemList *l, int cached, void *ud) { (void)cached; unsigned t = (unsigned)(uintptr_t)ud; if ((t >> 8) != (Q.gen & 0xffffff) || !l) { if (l) itemlist_free(l); return; } int k = t & 255; if (k < Q.nd) { itemlist_clear(&Q.res[k]); Q.res[k] = *l; free(l); Q.got++; } else itemlist_free(l); }
 static void q_sug(ItemList *l, char names[6][128], int nn, void *ud) { if ((unsigned)(uintptr_t)ud != Q.gen) { if (l) itemlist_free(l); return; } Q.nsug = nn > 6 ? 6 : nn; for (int i = 0; i < Q.nsug; i++) snprintf(Q.sug[i], 128, "%s", names[i]); itemlist_clear(&Q.sugItems); if (l) { Q.sugItems = *l; free(l); } }
@@ -691,10 +698,18 @@ static void q_draw(void) {
   }
   int shownCats = 0;
   for (int i = 0; i < Q.nd; i++) if (Q.res[i].n > 0) {
-    if (Q.typeFilter == 1 && strcmp(Q.defs[i].type, "movie") != 0) continue;
-    if (Q.typeFilter == 2 && strcmp(Q.defs[i].type, "series") != 0) continue;
+    if (Q.typeFilter == 1 && strcmp(Q.defs[i].type, "movie") != 0 && strcmp(Q.defs[i].type, "other") != 0) continue;
+    if (Q.typeFilter == 2 && strcmp(Q.defs[i].type, "series") != 0 && strcmp(Q.defs[i].type, "other") != 0) continue;
+    const ItemList *lst = &Q.res[i];
+    static Item fItems[64]; ItemList filtered = { fItems, 0, 64 };
+    if (Q.typeFilter > 0 && !strcmp(Q.defs[i].type, "other")) {
+      const char *want = Q.typeFilter == 1 ? "movie" : "series";
+      for (int j = 0; j < Q.res[i].n && filtered.n < 64; j++) if (!strcmp(Q.res[i].items[j].type, want)) fItems[filtered.n++] = Q.res[i].items[j];
+      if (!filtered.n) continue;
+      lst = &filtered;
+    }
     shownCats++;
-    char t[200]; snprintf(t, sizeof t, "%s", Q.defs[i].title); for (char *c = t; *c; c++) if (*c != ' ' && *c != '.' && (unsigned char)*c != 0xc2 && (unsigned char)*c != 0xb7 && *c != '-') { text_draw(t, PAD, y, F_H2 - 2, 800, TXT, -0.3f, SB_W - 2 * PAD, ALIGN_START); y += 52; break; } /* no heading when it has no words */ y += poster_grid(&Q.res[i], y, q_focus, i, Q.fr == i ? Q.fi : -1) + 20; }
+    char t[200]; snprintf(t, sizeof t, "%s", Q.defs[i].title); for (char *c = t; *c; c++) if (*c != ' ' && *c != '.' && (unsigned char)*c != 0xc2 && (unsigned char)*c != 0xb7 && *c != '-') { text_draw(t, PAD, y, F_H2 - 2, 800, TXT, -0.3f, SB_W - 2 * PAD, ALIGN_START); y += 52; break; } /* no heading when it has no words */ y += poster_grid(lst, y, q_focus, i, Q.fr == i ? Q.fi : -1) + 20; }
   if (Q.q[0] && Q.asked && Q.got < Q.nd) spinner(SB_W / 2, y + 50, 20);
   if (qLink[0] && !qLinkHint) { /* the link's card: what it is and where from, the play mark on the accent; a tap plays it */
     char nm[200], host[96]; link_label(nm, sizeof nm, host, sizeof host); float cx0 = PAD, cw = SB_W - 2 * PAD, ch = 168, d = 104, ccy = y + 10; int pr = ph_pressed(cx0, ccy, cw, ch);
@@ -719,10 +734,12 @@ static void q_draw(void) {
       for (int i = 0; i < nh; i++) {
         float ry = y + i * rh;
         if (i > 0) gfx_rect(PAD + 70, ry, cw - 70, 1, WHITE_A(16));
-        if (ph_pressed(PAD, ry, cw, rh)) gfx_rrect(PAD, ry, cw, rh, i == 0 || i == nh - 1 ? 26 : 0, WHITE_A(18));
+        if (ph_pressed(PAD, ry, cw - 72, rh)) gfx_rrect(PAD, ry, cw, rh, i == 0 || i == nh - 1 ? 26 : 0, WHITE_A(18));
         icon_draw("ph_search", PAD + 22, ry + rh / 2 - 18, 36, WHITE_A(130));
-        text_draw(hist[i], PAD + 74, ry + rh / 2 - text_line_height(F_BODY) / 2.0f, F_BODY, 600, TXT, 0, cw - 110, ALIGN_START);
-        hit_act(PAD, ry, cw, rh, q_hist_act, i, 0);
+        text_draw(hist[i], PAD + 74, ry + rh / 2 - text_line_height(F_BODY) / 2.0f, F_BODY, 600, TXT, 0, cw - 154, ALIGN_START);
+        hit_act(PAD, ry, cw - 72, rh, q_hist_act, i, 0);
+        text_draw("\xc3\x97", PAD + cw - 38, ry + rh / 2 - text_line_height(F_BODY + 4) / 2.0f, F_BODY + 4, 600, WHITE_A(140), 0, 0, ALIGN_CENTER);
+        hit_act(PAD + cw - 72, ry, 72, rh, q_hist_del, i, 0);
       }
       y += gh + 24;
     } else {

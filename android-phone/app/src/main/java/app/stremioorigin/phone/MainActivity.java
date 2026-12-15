@@ -131,6 +131,11 @@ public class MainActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        tiltOn(false);
+        tiltL = null;
+        field = null;
+        pipSubV = null;
+        VideoPlane.clearActivityRefs();
         if (self == this) {
             self = null;
         }
@@ -696,8 +701,8 @@ public class MainActivity extends SDLActivity {
               if (rot == android.view.Surface.ROTATION_90) { x = -ay; y = ax; } else if (rot == android.view.Surface.ROTATION_270) { x = ay; y = -ax; } else if (rot == android.view.Surface.ROTATION_180) { x = ax; y = -ay; } else { x = -ax; y = ay; }
               tiltX += (x - tiltX) * 0.15f; tiltY += (y - tiltY) * 0.15f; } public void onAccuracyChanged(android.hardware.Sensor s, int a) { } };
         sm.registerListener(tiltL, g, android.hardware.SensorManager.SENSOR_DELAY_GAME); } catch (Throwable e) { } }
-    @Override protected void onPause() { super.onPause(); tiltOn(false); resumedNow = false; }
-    @Override protected void onResume() { super.onResume(); resumedNow = true; tiltOn(true); if (pendingDir != null) { String d = pendingDir; pendingDir = null; if (writable(d)) { pickedDir = d; pickState = 2; } else pickState = 3; } }
+    @Override protected void onPause() { super.onPause(); tiltOn(false); VideoPlane.pauseSensors(true); resumedNow = false; }
+    @Override protected void onResume() { super.onResume(); resumedNow = true; tiltOn(true); VideoPlane.pauseSensors(false); if (pendingDir != null) { String d = pendingDir; pendingDir = null; if (writable(d)) { pickedDir = d; pickState = 2; } else pickState = 3; } }
     @Override protected void onStop() { super.onStop(); if (Build.VERSION.SDK_INT < 24 || !isInPictureInPictureMode()) { VideoPlane.pause(); if (wasPip) android.util.Log.i("StremioOrigin", "[pip] closed: the film stopped"); } wasPip = false; } /* (the small window closed: the app is stopped) */
     private boolean wasPip;
     /* the player tells when a film runs, so Android 12+ goes to picture in picture by itself on the way home */

@@ -3409,7 +3409,7 @@ void player_tick(float dt) {
     if (abA >= 0 && abB > abA + 0.5 && P.started && P.live && !paused() && P.seekT < 0 && !live_bcast() && now_() - abLastSeek > 0.45 && video_time() >= abB) { abLastSeek = now_(); video_seek(abA); } /* (v1.2.11: A-B loop) */
     if (replaySubWasOff && now_() >= replayUntil) { replaySubWasOff = 0; subs_off(); } /* (#2: instant replay temp subs) */
     if (sleepEndEp && vs == VID_ENDED && !P.ended) { sleepEndEp = 0; store_set("sleepTimer", "0"); P.ended = 1; save_progress(1); mark_watched(); video_pause(); toast(T("Sleep timer paused playback"), 3500, NULL); return; }
-    if (vs == VID_ENDED && !P.ended) { P.ended = 1; int wf = wrong_file(); if (!wf) scrobble_player_end(video_time(), dur(), 1); save_progress(1); mark_watched(); if (strcmp(store_get("bingeWatch", "true"), "false") && strcmp(store_get("enableNextVideo", "true"), "false") && P.next.has && !wf && !binge_limit_hit()) { bingeCount++; P.endGoAt = now_() + 0.6; } else close_player(0, 0); }
+    if (vs == VID_ENDED && !P.ended) { P.ended = 1; int wf = wrong_file(); if (!wf) scrobble_player_end(video_time(), dur(), 1); save_progress(1); mark_watched(); if (strcmp(store_get("bingeWatch", "true"), "false") && strcmp(store_get("enableNextVideo", "true"), "false") && P.next.has && !wf && !binge_limit_hit() && next_countdown_sec() > 0) { bingeCount++; P.endGoAt = now_() + 0.6; } else close_player(0, 0); }
     if (P.endGoAt && now_() >= P.endGoAt) { P.endGoAt = 0; go_next(); if (!P.open || P.closing) return; }
     check_prompt();
     if (P.prompt.autoN && (P.prompt.k == 1 || P.prompt.k == 2) && now_() - P.prompt.t0 >= P.prompt.adur && !paused()) prompt_go(0);
@@ -4541,7 +4541,7 @@ int  player_marks(double *s, double *e, int max) { int n = 0; if (!P.skipsOk) re
   double d = dur(); for (int i = 0; i < 3 && n < max; i++) if (g[i].has && g[i].e > g[i].s) { s[n] = g[i].s; e[n++] = g[i].e > 0 ? g[i].e : d; } return n; }
 int  player_failed(void) { return P.open && P.failed; }
 int  player_credits_now(void) { return P.open && P.live && !P.isTrailer && !live_title() && P.id[0] && at_credits(); } /* (the phone's marks at the credits) */
-void player_try_next(void) { if (P.open && P.failed && P.canNext) try_next(); }
+void player_try_next(void) { if (P.open && (P.failed || !P.live) && P.canNext) try_next(); }
 /* the stream's specs from the info chips: resolution (bold), HDR and sound format, size (not the language ones) */
 int  player_specs(const char **t, const char **icon, int *bold, int max) { int n = 0; for (int i = 0; i < P.nchip && n < max; i++) { if (P.chip[i].sep || !P.chip[i].t[0]) continue; t[n] = P.chip[i].t; icon[n] = P.chip[i].icon; bold[n++] = P.chip[i].bold; } return n; } /* with the sound and subtitles on (their icon says which) */
 const char *player_title_type(void) { return P.type; }
@@ -4743,11 +4743,14 @@ int player_sub_search(const char *q, int max, double *times, char (*lines)[120])
   int found = 0;
   for (int i = 0; i < P.ncues && found < max; i++) {
     const char *s = P.cues[i].t; if (!s || !*s) continue;
-    char cl[120], low[120]; size_t cn = 0; int inTag = 0;
+    char cl[120], low[120]; size_t cn = 0; int inTag = 0, inBrace = 0;
     for (const char *p = s; *p && cn + 1 < sizeof cl; p++) {
-      if (*p == '<') { inTag = 1; continue; }
-      if (*p == '>') { inTag = 0; continue; }
-      if (inTag) continue;
+      if (!inTag && *p == '<' && strchr(p + 1, '>')) { inTag = 1; continue; }
+      if (inTag && *p == '>') { inTag = 0; continue; }
+      if (!inBrace && *p == '{' && strchr(p + 1, '}')) { inBrace = 1; continue; }
+      if (inBrace && *p == '}') { inBrace = 0; continue; }
+      if (inTag || inBrace) continue;
+      if (*p == '\\' && (p[1] == 'N' || p[1] == 'n')) { p++; cl[cn] = ' '; low[cn] = ' '; cn++; continue; }
       char ch = (*p == '\n' || *p == '\r') ? ' ' : *p;
       cl[cn] = ch; low[cn] = (char)tolower((unsigned char)ch); cn++;
     }
