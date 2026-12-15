@@ -739,7 +739,24 @@ static float xray_panel_draw(float x, float y, float w, float lt) {
     if (xrAi.busy) { spinner(x + w / 2, y + 80, 18); text_draw(T("Asking the AI…"), x + w / 2, y + 120, ph_font_px(21), 500, WHITE_A(150), 0, w - 40, ALIGN_CENTER); }
     else if (xrAi.on && xrAi.text[0]) text_draw_wrapped(xrAi.text, x + 18, y + 20, w - 36, 20, aiPx, 500, WHITE_A(232), 0, ALIGN_START, aiLh);
     else text_draw_wrapped(T("Tap a card above to ask about this moment"), x + 18, y + 20, w - 36, 3, ph_font_px(22), 500, WHITE_A(155), 0, ALIGN_START, 32);
-    return y + boxH + 12;
+    y += boxH + 12;
+    /* 1-tap follow-up chips under a completed AI response */
+    if (xrAi.on && !xrAi.busy && xrAi.text[0]) {
+      float fx = x + 6, fh = 42;
+      for (int q = 1; q <= 3; q++) {
+        int nm = (xrAi.mode + q) % AI_XR_N;
+        const char *fl = ai_xray_label(nm);
+        float fw = text_width(fl, ph_font_px(19), 700, 0) + 28;
+        if (fx + fw > x + w - 4) { fx = x + 6; y += fh + 8; }
+        gfx_rrect(fx, y, fw, fh, fh / 2, WHITE_A(14));
+        gfx_ring(fx, y, fw, fh, fh / 2, 1.0f, col_alpha(ACC2, 0.55f));
+        text_draw(fl, fx + fw / 2, y + (fh - text_line_height(ph_font_px(19))) / 2.0f, ph_font_px(19), 700, WHITE_A(230), 0, fw - 12, ALIGN_CENTER);
+        phit(fx, y, fw, fh, a_xrai, nm, 0);
+        fx += fw + 10;
+      }
+      y += fh + 12;
+    }
+    return y;
   }
   if (xrTab == 3) { /* Parents guide: IMDb's votes as cards, the reasons, and what is behind a spoiler */
     const ParGuide *g = &xrPg;
@@ -1259,12 +1276,34 @@ static float barX1(void) { return SB_W - 172; }
 /* ---- skip intro / recap, and at the credits: watch them or the next episode, bottom right (over the bar when the
    controls are up, near the edge when not); the one that acts by itself fills up as it counts down ---- */
 extern int player_prompt(const char **b0, const char **b1, float *fill); extern void player_prompt_go(int i);
-static SbRect promptR[2]; static int promptN;
+extern int player_prompt_next_info(char *art, size_t aCap, char *se, size_t sCap, char *title, size_t tCap, int *leftSec);
+static SbRect promptR[2]; static int promptN; static float nextCardH;
 static void prompt_draw(float osd) {
   static Tween prA; static char l0[48], l1[48]; static int kk; static float fill = -1; const char *b0, *b1; float f;
   int k = player_prompt(&b0, &b1, &f); if (k) { kk = k; snprintf(l0, sizeof l0, "%s", b0); snprintf(l1, sizeof l1, "%s", b1); fill = f; }
-  tween_to(&prA, k && !panel && !locked ? 1 : 0, 0.32f, EASE_WEB); tween_tick(&prA, phDt); promptN = 0; float a = prA.v; if (a <= 0.01f) return;
+  tween_to(&prA, k && !panel && !locked ? 1 : 0, 0.32f, EASE_WEB); tween_tick(&prA, phDt); promptN = 0; nextCardH = 0; float a = prA.v; if (a <= 0.01f) return;
   float h = 84, y = (SB_H - 44 - h) + (barY() - 70 - h - (SB_H - 44 - h)) * osd, right = SB_W - 40 + (1 - a) * 120; gfx_opacity_push(a);
+  /* Next Up episode still preview card + circular countdown ring above the credits buttons */
+  char nArt[512] = "", nSe[48] = "", nTitle[180] = ""; int nLeft = -1;
+  if (kk == 3 && player_prompt_next_info(nArt, sizeof nArt, nSe, sizeof nSe, nTitle, sizeof nTitle, &nLeft)) {
+    float cw = 390, artH = 190, ch = artH + 74, cx = right - cw, cy = y - ch - 14; nextCardH = ch + 14;
+    pglass(cx, cy, cw, ch, 26, RGBA(14, 12, 22, 196), RGBA(18, 16, 28, 228), 1, 0);
+    gfx_ring(cx, cy, cw, ch, 26, 1.2f, WHITE_A(38));
+    GLuint nt = nArt[0] ? img_get_shaped(nArt, (int)(cw - 20), (int)artH, 18, 1) : 0;
+    ph_picture(nt, cx + 10, cy + 10, cw - 20, artH, 18, WHITE_A(255));
+    if (fill >= 0 && nLeft >= 0) {
+      float cr = 24, rcx = cx + cw - 10 - cr - 12, rcy = cy + 10 + cr + 12;
+      gfx_circle(rcx, rcy, cr, RGBA(12, 10, 20, 200));
+      gfx_ring(rcx - cr, rcy - cr, cr * 2, cr * 2, cr, 2.4f, WHITE_A(52));
+      int segs = 36, lit = (int)((1.0f - clampf(fill, 0, 1)) * segs + 0.5f);
+      for (int q = 0; q < lit; q++) { float an = -1.5708f + 6.2832f * q / segs; gfx_circle(rcx + cosf(an) * (cr - 2), rcy + sinf(an) * (cr - 2), 2.2f, ACC2 | 0xff000000u); }
+      char nb[8]; snprintf(nb, sizeof nb, "%d", nLeft);
+      text_draw(nb, rcx, rcy - text_line_height(20) / 2.0f, 20, 800, WHITE_A(250), 0, 0, ALIGN_CENTER);
+    }
+    char sub[240]; snprintf(sub, sizeof sub, "%s%s%s", nSe, (nSe[0] && nTitle[0]) ? "  \xc2\xb7  " : "", nTitle);
+    text_draw(T("Next episode"), cx + 18, cy + artH + 16, 19, 800, ACC2, 0.8f, cw - 36, ALIGN_START);
+    text_draw(sub, cx + 18, cy + artH + 40, 22, 700, WHITE_A(245), 0, cw - 36, ALIGN_START);
+  }
   int nb = kk == 3 && l1[0] ? 2 : 1; for (int i = nb - 1; i >= 0; i--) { const char *l = i == 0 ? l0 : l1; int main = nb == 1 || i == 1; float tw = text_width(l, 28, 800, 0), w = tw + 56 + (main ? 52 : 0), x = right - w;
     float pk = ppress(x, y, w, h), sc = 1 - 0.05f * pk; gfx_scale_push(sc, sc, x + w / 2, y + h / 2);
     if (main) { gfx_shadow(x, y + 6, w, h, h / 2, 24, BLACK_A(120)); gfx_rrect(x, y, w, h, h / 2, WHITE_A(242)); float fl = (nb == 1 || i == 1) ? fill : -1; if (fl >= 0) { gfx_clip_push(x, y, w * fl, h); gfx_rrect(x, y, w, h, h / 2, col_alpha(ACC2 | 0xff000000u, 0.35f)); gfx_clip_pop(); } /* it fills up: then it acts */
@@ -1290,7 +1329,7 @@ static void marks_credits_draw(float osd) {
   int want = have && player_credits_now() && !panel && !locked && ((cur == TASTE_NONE && !mkPicked) || (mkPicked && t < 1.9f));
   tween_to(&mA, want ? 1 : 0, want ? 0.32f : 0.4f, EASE_WEB); tween_tick(&mA, phDt); float a = mA.v; if (a <= 0.01f) return;
   float h = 84, y = (SB_H - 44 - h) + (barY() - 70 - h - (SB_H - 44 - h)) * osd, d = 66, gap = 8, pad = 9, right = SB_W - 40 + (1 - a) * (mkPicked ? 0 : 120);
-  if (promptN > 0) y -= h + 16; /* (over the credits' buttons, right edges in line, the same height and glass: one column) */
+  if (promptN > 0) y -= h + 16 + nextCardH; /* (over the credits' buttons & Next Up card, right edges in line: zero overlap) */
   /* picked: the others go, the bar closes round the one picked, its word comes in beside it */
   int pi = -1; for (int k = 0; k < 3; k++) if (mkPicked && MKC[k] == mkMark) pi = k;
   const char *word = mkMark == TASTE_LOVE ? T("Loved") : mkMark == TASTE_LIKE ? T("Liked") : taste_mark_name(TASTE_NO);

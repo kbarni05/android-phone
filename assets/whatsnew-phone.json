@@ -1,15 +1,15 @@
 {
-  "version": "1.2.45",
+  "version": "1.2.46",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Major Memory Optimization & UI Polish",
-      "text": "Cut phone GPU texture VRAM by ~44% (1.5x thumbnail scale cap), freed seek-preview textures on player exit & fixed W×H allocation, trimmed metadata cache (200→48) and subtitle cache BSS (~9 MB saved), and wired sp_trim + text_gc into memory guard. Added chapter ticks, gold bookmark dot & chapter title on phone seekbar, 2×2 Liquid Glass Quick Pills in Tools, REMUX stream badge, live Ends at HH:MM on Detail pages, frosted CW new-episode pills, and live Display/Ambient preview card in Settings."
+      "title": "Next Up Episode Preview Card, X-Ray Follow-Up Chips & BSS Trim",
+      "text": "Added a Liquid Glass Next Up card with rounded episode still thumbnail and circular countdown ring above the credits prompt, 1-tap follow-up prompt chips under X-Ray AI answers, and deduplicated WATCH_MAX static buffers (~1.3 MB permanent RAM saved)."
     },
     {
       "icon": "trakt",
-      "title": "Comprehensive QoL & Stability Update",
-      "text": "1-tap interactive Sleep Timer & A-B Loop HUD pills, swipeable player panel tabs, scrollable full reviews, post-Dolby Vision libVLC recovery, and sensor/Activity cleanup."
+      "title": "Memory/VRAM Optimization & UI Polish",
+      "text": "Cut phone GPU texture VRAM by ~44%, freed seek-preview textures on player exit, trimmed metadata/subtitle caches, added chapter ticks & titles on seekbar, 2×2 Liquid Glass Quick Pills, REMUX badge, live Ends at HH:MM, and live Display/Ambient preview."
     },
     "And much more."
   ],
