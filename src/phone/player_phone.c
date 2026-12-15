@@ -1060,6 +1060,35 @@ static void panel_draw(void) {
   float y = lt - panV.pos; int two = 0; splitX = -1;
   if (kind == 10) { y = xray_panel_draw(x, y, w, lt); }
   else if (kind == 6) {
+    /* 2x2 Liquid Glass Quick Pills grid for 1-tap player toggles */
+    {
+      int dm = atoi(store_get("oledDim", "0")); char dl[24]; if (dm > 0) snprintf(dl, sizeof dl, "%d%%", dm); else snprintf(dl, sizeof dl, "%s", T("Off"));
+      const char *wn = store_get("warmNight", "off"); const char *wnl = !strcmp(wn, "candle") ? T("Candle") : !strcmp(wn, "warm") ? T("Warm") : T("Off");
+      const char *ag = store_get("ambientGlow", "subtle"); const char *agl = !strcmp(ag, "vivid") ? T("Vivid") : !strcmp(ag, "subtle") ? T("Subtle") : T("Off");
+      int epEnd = 0, sm = player_sleep_status(&epEnd); char sl[32];
+      if (epEnd) snprintf(sl, sizeof sl, "%s", T("End of episode"));
+      else if (sm > 0) { char mn[12]; snprintf(mn, sizeof mn, "%d", sm); snprintf(sl, sizeof sl, "%s min", mn); }
+      else snprintf(sl, sizeof sl, "%s", T("Off"));
+      const char *qt[4] = { T("Sleep timer"), T("Night dimmer"), T("Warm night filter"), T("Ambient glow") };
+      const char *qv[4] = { sl, dl, wnl, agl };
+      int qon[4] = { sm > 0 || epEnd, dm > 0, strcmp(wn, "off") != 0, strcmp(ag, "off") != 0 };
+      int qid[4] = { 1, 4, 7, 11 };
+      float gw = (w - 12) / 2.0f, gh = 86.0f;
+      for (int qi = 0; qi < 4; qi++) {
+        float qx = x + (qi % 2) * (gw + 12), qy = y + (qi / 2) * (gh + 10);
+        if (qy + gh > lt - 20 && qy < SB_H) {
+          float pk = ppress(qx, qy, gw, gh);
+          gfx_rrect(qx, qy, gw, gh, 20, qon[qi] ? col_alpha(ACC, 0.24f) : WHITE_A(pk > 0 ? (int)(16 + 20 * pk) : 10));
+          gfx_rrect_v(qx, qy, gw, gh * 0.5f, 20, WHITE_A(14), WHITE_A(0));
+          gfx_ring(qx, qy, gw, gh, 20, qon[qi] ? 1.4f : 1.0f, qon[qi] ? col_alpha(ACC2, 0.70f) : WHITE_A(24));
+          gfx_circle(qx + 20, qy + 28, 5.0f, qon[qi] ? (ACC2 | 0xff000000u) : WHITE_A(56));
+          text_draw(qt[qi], qx + 34, qy + 15, 22, 700, WHITE_A(qon[qi] ? 250 : 215), 0, gw - 46, ALIGN_START);
+          text_draw(qv[qi], qx + 20, qy + 48, 20, 600, qon[qi] ? ACC2 : WHITE_A(145), 0, gw - 36, ALIGN_START);
+          phit(qx, qy, gw, gh, a_tool, qid[qi], 0);
+        }
+      }
+      y += 2 * (gh + 10) + 8;
+    }
     for (int i = 0; i < 6; i++) { char l[16]; snprintf(l, sizeof l, "%g\xc3\x97", SPEEDS[i]); y += row_item(x, y, w, i == 2 ? T("Normal") : l, NULL, i == 2 ? l : NULL, fabsf(speed - SPEEDS[i]) < 0.01f, 0, a_speed, i, 0); }
     { /* (v1.2.3 quick tools: Sleep timer, Instant replay, Scene bookmark, Night dimmer) */
       int epEnd = 0, sm = player_sleep_status(&epEnd); char sl[48] = "";
@@ -1509,6 +1538,15 @@ void phone_player_draw(void) {
           gfx_rrect(bx2 - 2.5f, by - th / 2 - 9, 5, th + 18, 2.5f, RGB(251, 191, 36));
         }
         gfx_rrect(ax - 2.5f, by - th / 2 - 9, 5, th + 18, 2.5f, RGB(251, 191, 36));
+      }
+      /* Chapter ticks & gold scene bookmark dot on phone seekbar */
+      double sct[32]; char scn[32][96]; int sck[32], scc = -1;
+      int nsc = player_xray_scenes(32, sct, scn, sck, &scc);
+      for (int q = 0; q < nsc; q++) {
+        if (sct[q] <= 0.5 || sct[q] >= d - 0.5) continue;
+        float sx2 = x0 + bw * clampf((float)(sct[q] / d), 0, 1);
+        if (sck[q] == 2) { gfx_circle(sx2, by, 7.5f, RGBA(251, 191, 36, 240)); gfx_ring(sx2 - 7.5f, by - 7.5f, 15.0f, 15.0f, 7.5f, 1.5f, WHITE_A(225)); }
+        else if (sck[q] == 1) { gfx_rrect(sx2 - 1.5f, by - th / 2 - 2, 3.0f, th + 4, 1.5f, WHITE_A(175)); }
       } }
     { static LgSpring knPress = { 0, 0 }; static float knLastX, knStr;
       float kx = x0 + bw * pd;
@@ -1519,7 +1557,16 @@ void phone_player_draw(void) {
     if (G.mode == 4 && !lv) { stripT = t; stripFrom = 0; stripDelta = 0; }
     if (G.mode != 4 && G.mode != 1 && !lv && stripT >= 0 && seekK.v > 0.01f) prev_strip(stripT, stripFrom, stripDelta, seekK.v); /* (let go: the strip fades where it was, not gone at once) */
     int stripped = G.mode == 4 && !lv && prev_strip(t, 0, 0, seekK.v > 0.01f ? 1 : 0); /* (the picture in the middle, its neighbours either side) */
-    if (G.mode == 4 && !lv && !stripped) { char bt[24]; fmt(t, bt, sizeof bt); float w = text_width(bt, 34, 800, 0) + 44, bx = clampf(x0 + bw * pd - w / 2, 20, SB_W - 20 - w); pglass(bx, by - 112, w, 64, 32, BLACK_A(100), BLACK_A(190), 0, 0); gfx_ring(bx, by - 112, w, 64, 32, 1.5f, WHITE_A(60)); text_draw(bt, bx + w / 2, by - 80 - text_line_height(34) / 2.0f, 34, 800, WHITE_A(250), 0, 0, ALIGN_CENTER); }
+    if (G.mode == 4 && !lv && !stripped) {
+      char bt[24], chTitle[96] = ""; fmt(t, bt, sizeof bt);
+      if (d > 0) { double sct[32]; char scn[32][96]; int sck[32], scc = -1; int nsc = player_xray_scenes(32, sct, scn, sck, &scc);
+        for (int q = 0; q < nsc; q++) if (sck[q] == 1 && sct[q] <= t) snprintf(chTitle, sizeof chTitle, "%s", scn[q]); }
+      float tw1 = text_width(bt, 34, 800, 0), tw2 = chTitle[0] ? fminf(text_width(chTitle, 21, 600, 0), 420.0f) : 0;
+      float w = fmaxf(tw1, tw2) + 44, h = chTitle[0] ? 94.0f : 64.0f, bx = clampf(x0 + bw * pd - w / 2, 20, SB_W - 20 - w), py0 = by - 48 - h;
+      pglass(bx, py0, w, h, chTitle[0] ? 24 : 32, BLACK_A(100), BLACK_A(190), 0, 0); gfx_ring(bx, py0, w, h, chTitle[0] ? 24 : 32, 1.5f, WHITE_A(60));
+      if (chTitle[0]) { text_draw(chTitle, bx + w / 2, py0 + 12, 21, 600, WHITE_A(175), 0, w - 32, ALIGN_CENTER); text_draw(bt, bx + w / 2, py0 + 42, 34, 800, WHITE_A(250), 0, 0, ALIGN_CENTER); }
+      else text_draw(bt, bx + w / 2, py0 + h / 2 - text_line_height(34) / 2.0f, 34, 800, WHITE_A(250), 0, 0, ALIGN_CENTER);
+    }
     /* the pills */
     gfx_opacity_push(1 - seekK.v);
     { const char *L[8]; const char *I[8]; int K[8], n = 0; int tr2 = player_is_trailer(); /* the next episode first; each says what it holds: the speed as a number, the subtitles' language */

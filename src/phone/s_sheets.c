@@ -268,6 +268,8 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
           uint32_t fg = is4k ? RGB(0xff, 0xd6, 0x66) : isFhd ? RGB(0x94, 0xc9, 0xff) : WHITE_A(225);
           x += draw_spec_pill(x, y1 + 2, pillMaxX, res, bg, bd, fg);
         }
+        { int isRemux = 0; for (const char *q = rawInf; *q; q++) if (!strncasecmp(q, "remux", 5)) { isRemux = 1; break; }
+          if (isRemux) x += draw_spec_pill(x, y1 + 2, pillMaxX, "REMUX", RGBA(20, 184, 166, 44), RGBA(94, 234, 212, 140), RGB(0x5e, 0xea, 0xd4)); }
         if (hdr[0]) x += draw_spec_pill(x, y1 + 2, pillMaxX, hdr, RGBA(176, 98, 255, 40), RGBA(210, 152, 255, 135), RGB(0xdc, 0xb0, 0xff));
         if (aud[0]) x += draw_spec_pill(x, y1 + 2, pillMaxX, aud, RGBA(52, 196, 220, 34), RGBA(110, 224, 242, 120), RGB(0x8e, 0xe8, 0xf8));
         if (lbdg[0]) x += draw_spec_pill(x, y1 + 2, pillMaxX, lbdg, isPref ? RGBA(34, 198, 138, 64) : WHITE_A(22), isPref ? RGBA(76, 238, 176, 180) : WHITE_A(48), isPref ? RGB(0x74, 0xf8, 0xc8) : WHITE_A(225));
