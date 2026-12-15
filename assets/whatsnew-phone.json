@@ -1,15 +1,15 @@
 {
-  "version": "1.2.40",
+  "version": "1.2.41",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Real Dolby Vision on DV-capable phones",
-      "text": "A Dolby Vision stream on a phone with both a DV screen and a DV decoder now plays through Android's own platform player (MediaExtractor + the device's video/dolby-vision MediaCodec) on the same surface: profile 5 keeps its colours and profiles 7/8 their dynamic metadata. The file's own head is checked too, so a DV release whose name doesn't say so still gets the DV path. If the platform player cannot open a stream, libVLC takes over at the same second."
+      "title": "Reworked AI Engine & Verified Public Presets",
+      "text": "Switched the default Gemini model to verified Gemini 2.5 Flash (with automatic migration), unified the preset catalog across Phone and TV, auto-normalized local Ollama/LM Studio endpoints, and added a quiet Previously On recap button on series pages."
     },
     {
-      "icon": "lib_seen",
-      "title": "The stream engine knows your phone",
-      "text": "The chooser now reads the phone's own DV screen and decoder capabilities (and counts DV displays as HDR10-capable too), so Dolby Vision releases are no longer rejected or penalised on phones that can play them. Audio track selection, seek, speed and snapshots work in the DV path as before."
+      "icon": "info",
+      "title": "Metadata-Grounded X-Ray AI & Cleaner Answers",
+      "text": "X-Ray AI now uses each title's exact year, genres, cast, synopsis, and current episode context, strips Gemini thought parts and <think> tags, and shows real provider errors during connection tests."
     },
     "And much more."
   ],

@@ -348,7 +348,7 @@ static void menu_play_(const Item *it, int pick) {
 }
 static struct { Item it; int n; struct { const char *icon; char label[96]; int what; } a[20]; double openAt; } M; /* openAt: the hold that opened it (its finger's lift picks nothing) */
 enum { A_PLAY, A_RESTART, A_DETAILS, A_LIB, A_SEEN, A_TRAILER, A_STREAMS, A_REVIEWS, A_PICK, A_DL, A_DISMISS, A_CHPLAY, A_CHSTREAMS, A_CHPIN, A_CHFORGET, A_MARKS, A_MORE, A_RECAP };
-static void ph_recap_show(const Item *it);
+void ph_recap_show(const Item *it);
 static void m_add(int what, const char *icon, const char *label) { if (M.n < 20) { M.a[M.n].what = what; M.a[M.n].icon = icon; snprintf(M.a[M.n].label, 96, "%s", label); M.n++; } }
 /* the marks' row (Taste): Love, Like, Not for me as three pills, the one it has lit; a tap marks (the one it has: taken away) */
 static void mk_tap(int m, int b) { (void)b; if (ph_last_press() < M.openAt) return; int was = taste_mark(M.it.id), now = was == m ? TASTE_NONE : m; taste_set_mark(M.it.id, M.it.type, now);
@@ -788,7 +788,7 @@ static void rc_draw(float a) {
 }
 static void rc_gone(void) { if (RC.tok) { ai_cancel(RC.tok); RC.tok = 0; } RC.gen++; }
 static const PhSheet rcSheet = { rc_draw, NULL, rc_gone };
-static void ph_recap_show(const Item *it) {
+void ph_recap_show(const Item *it) {
   if (!it || !it->id[0]) return;
   RC.it = *it; RC.gen++; if (RC.tok) { ai_cancel(RC.tok); RC.tok = 0; }
   RC.loading = 1; RC.text[0] = 0; RC.sub[0] = 0; snprintf(RC.title, sizeof RC.title, "%s", it->name); RC.v.pos = 0; RC.v.vel = 0;
