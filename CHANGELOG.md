@@ -1,0 +1,28 @@
+# Changelog (recent releases)
+
+## v1.2.56
+- Kids mode is fully parent-locked: leaving Kids mode needs a non-kids profile with a PIN, enabling Kids mode asks for a parent PIN to be set first, and a child cannot edit other profiles or add new ones.
+- Added a feature request issue template, FAQ/troubleshooting notes in the README, a full recent changelog, and a two-fork source sync helper (`tools/sync_shared.py`).
+
+## v1.2.55
+- Kids profile safety: Settings are locked while a Kids profile is active; Kids mode cannot be disabled on the profile in use; deleting the active Kids profile is refused.
+- Reduced-motion loading: skeleton shimmer, breathing placeholders and arc spinners follow the Animations setting and rest still when it is Off.
+- Added `tools/check_i18n.py` (Hungarian coverage + JSON validation), `tools/ci-workflow.yml` (GitHub Actions sample) and fixed all missing Hungarian strings (including connection test labels).
+- README refreshed to the current feature set, bug report template, font licence notes.
+
+## v1.2.54
+- Start screen loading motion: breathing violet halo, glass loading rail and live status lines under the ORIGIN mark.
+- Player loading screen: glowing comet rail (also for previews-first progress) and clearer two-line status (real step + lighter playful line).
+- New tapered accent-arc spinner used across buffering, tray, stream sheet and the phone UI.
+- Skeleton shimmer refresh with a calmer comet trail and breathing glass edge; animated title page synopsis skeleton and Explore catalog loading with live status.
+- Clearer loading texts: the real loading step remains visible while the playful line sits beneath it; 36 Hungarian loading lines polished.
+
+## v1.2.53
+- Readable long-form text: 29 px medium synopsis with 41 px line height and 26 px episode story cards; Home hero descriptions bumped to 26 px (28 px on tablets) with safer line clamping.
+- Cast portraits, names and character roles larger with wider spacing; long cast rows still scroll smoothly.
+- HTML entities decoded in credit names (`D&apos;Arcy` → `D'Arcy`) and duplicate cast entries merged across credits, Home, Explore and the title page.
+
+## v1.2.52
+- Unified title page with age certification and colour-coded pre-play Parents Guide / profanity advisory pills.
+- Editorial fonts: Source Sans 3 default with live switching to IBM Plex Sans, Open Sans and fixed-opsz Inter.
+- Actor character roles, top cast on Home/Explore, and UI-language trailers with translated subtitle fallback.

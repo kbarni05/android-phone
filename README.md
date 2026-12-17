@@ -11,7 +11,7 @@
 <p align="center">A native app for Stremio addons, written in C — extended with end-to-end encrypted cloud sync, smart stream filters, Parents Guide 2.0, Profiles 2.0, HTTP/2 + ETag caching, and a redesigned Settings experience.</p>
 
 <p align="center">
-  <a href="https://github.com/kbarni05/android-phone/releases/latest"><strong>Latest Release (v1.2.55)</strong></a>
+  <a href="https://github.com/kbarni05/android-phone/releases/latest"><strong>Latest Release (v1.2.56)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://kbarni05.github.io/webos/sync.html"><strong>Cloud Sync Setup Wizard</strong></a>
   &nbsp;·&nbsp;
@@ -33,7 +33,9 @@ Android **7.0 or later** (`arm64-v8a`).
 
 ---
 
-## Highlights & Enhancements in This Fork (`v1.2.55`)
+## Highlights & Enhancements in This Fork (`v1.2.56`)
+
+See [CHANGELOG.md](CHANGELOG.md) for the recent release notes (v1.2.52 – v1.2.56).
 
 ### Latest upgrades (v1.2.48 – v1.2.55)
 - **Title pages & typography:** unified detail design with age certification, pre-play Parents Guide / profanity pills, editorial Source Sans 3 default (IBM Plex Sans, Open Sans & Inter selectable live), larger 29 px medium synopsis and 26 px episode story cards, character roles on cast portraits, and clean title/Explore skeletons.
@@ -90,6 +92,20 @@ Android 7.0 or later (`arm64-v8a`). [More](docs/compatibility.md).
 - Cloud Sync is optional, end-to-end encrypted (AES-256-GCM), and never syncs your Stremio `authKey`, passwords, or Trakt OAuth tokens.
 - Casting communicates only with TVs on your local network.
 - Device/crash reports can be toggled off in *Settings → About*.
+
+## Troubleshooting & FAQ
+- **Downloads:** downloads continue in the background via the app's download service; check storage permission/space and Wi-Fi-only setting under *Downloads*. Casting works only to TVs on the same local network.
+- **Cloud Sync is stuck or reports a conflict:** open *Settings → Cloud settings sync* – it shows the backend, revision and last sync time, and keeps local restore points. A CAS conflict retries automatically and never overwrites a newer cloud copy.
+- **Something goes wrong / playback problem:** *Settings → About → Report a bug / Share logs* asks what happened, seals the recent logs with device and playback context, and gives a code plus QR to open a prefilled issue. No personal data or typed text is included.
+- **Kids profile:** Settings are locked in Kids mode and leaving it requires a parent profile with a PIN. Set a PIN on the parent profile in *Who's watching → Edit* before enabling Kids mode.
+- **Fonts or translations:** UI fonts are under the SIL OFL 1.1 (see [assets/fonts/README.txt](assets/fonts/README.txt)). Hungarian strings can be checked locally with `python tools/check_i18n.py`.
+
+## Development checks
+```bash
+python tools/check_i18n.py                      # Hungarian translation coverage + JSON validation
+python tools/sync_shared.py --help              # compare/copy shared C sources with the webOS fork
+```
+A ready GitHub Actions workflow is in `tools/ci-workflow.yml` (copy it to `.github/workflows/ci.yml`; note that pushing workflow files requires a GitHub token with the `workflow` scope).
 
 ## Credits & Upstream
 - Forked from [stremio-origin/android-phone](https://github.com/stremio-origin/android-phone) — all credit for the original native C engine and mobile UI goes to the upstream authors.
