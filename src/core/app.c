@@ -922,6 +922,7 @@ const char *app_share_screen(void) { if (player_open()) return "player"; Scr s =
   switch (s) { case SCR_HOME: return "home"; case SCR_DISC: return "discover"; case SCR_LIB: return "library"; case SCR_DETAIL: case SCR_SIM: return "detail"; case SCR_SEARCH: return "search"; case SCR_SET: return "settings"; default: return "other"; } }
 void app_go(Scr s, const void *params, int noStack) {
   idle_touch();
+  if (s == SCR_SET && SCR != SCR_SET && profiles_kids_active()) { toast(T("Settings are locked in a Kids profile. Switch to a parent profile."), 3200, NULL); return; } /* a child cannot change addons, content or profiles from Settings */
 #ifdef SB_PHONE
   phonePrevScr = SCR;
   { extern void phone_tap_point(float *x, float *y); if (!noStack && SCR != s && navf.kind == NAV_NONE) { navf.kind = NAV_ZOOM; phone_tap_point(&navf.x, &navf.y); } }
