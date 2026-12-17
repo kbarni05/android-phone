@@ -18,6 +18,7 @@
 #include "ui/img.h"
 #include "ui/icon.h"
 #include "ui/widgets.h"
+#include "ui/xline.h"
 #include "ui/palette.h"
 #include "core/live.h"
 float ph_live_row(float y, Scroll *s, int rowIdx, HitFn focus, int focusedIdx); const Item *ph_live_band_item(int i); int ph_live_band(const Item **items);
@@ -478,8 +479,12 @@ static void ex_draw(float a) {
   float gridTop = y, gridH = (y0 + h - INS_B - 12) - gridTop; if (gridH < 200) gridH = 200;
   gfx_clip_push(0, gridTop, SB_W, gridH);
   if (EX.loading && EX.items.n == 0) {
-    spinner(SB_W * 0.5f, gridTop + gridH * 0.42f, 24);
-    text_draw(T("Loading catalog\xe2\x80\xa6"), SB_W * 0.5f, gridTop + gridH * 0.42f + 46, F_SMALL + 1, 600, TXT2, 0, 0, ALIGN_CENTER);
+    static XLine xl, xlf; static WlSlot ws;
+    float cy = gridTop + gridH * 0.42f; const char *flv = "";
+    spinner(SB_W * 0.5f, cy, 24);
+    const char *msg = xline_wait2(&ws, EX.gen, T("Loading catalog\xe2\x80\xa6"), 1, WL_FIND, WL_ACT_NONE, 0, &flv);
+    xline_draw(&xl, msg, SB_W * 0.5f, cy + 46, F_SMALL + 2, TXT2, SB_W - 2 * PAD, ALIGN_CENTER);
+    xline_draw(&xlf, flv ? flv : "", SB_W * 0.5f, cy + 46 + text_line_height(F_SMALL + 2) + 4, F_TINY + 1, TXT3, SB_W - 2 * PAD, ALIGN_CENTER);
   } else if (!EX.loading && EX.items.n == 0) {
     text_draw(T("No titles in this catalog"), SB_W * 0.5f, gridTop + gridH * 0.36f, F_BODY, 700, TXT, 0, cw, ALIGN_CENTER);
     button(SB_W * 0.5f - 130, gridTop + gridH * 0.36f + 64, 260, 72, NULL, T("Retry"), 1, ex_retry_act, 0, 0);

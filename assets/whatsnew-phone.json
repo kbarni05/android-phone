@@ -1,15 +1,15 @@
 {
-  "version": "1.2.53",
+  "version": "1.2.54",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Readable Long-Form Text & Balanced Home Hero",
-      "text": "The title page synopsis is now larger and bolder (29 px medium) with roomier line spacing, episode story cards use a larger 26 px body, and Home's featured description is no longer cut down to a tiny two-liner next to the starring line. Long texts are comfortable to read in one sitting."
+      "title": "Splash, Buffering & Skeleton Motion Refresh",
+      "text": "The ORIGIN start screen now breathes with a soft halo and shows a glass loading rail with live status words, the player loading screen gained a glowing comet rail with clearer two-line status, all phone spinners use a new tapered arc motion, and placeholder skeletons shimmer with a gentler comet trail (including the title page synopsis while details arrive)."
     },
     {
-      "icon": "wn_people",
-      "title": "Cleaner Cast Row & Entity-Safe Names",
-      "text": "Cast portraits and character labels on the title page are larger with wider spacing, duplicate cast entries are merged automatically, and HTML entities in names (such as D&apos;Arcy) are decoded correctly across credits, Home, Explore and the title page."
+      "icon": "ph_spark",
+      "title": "Clearer Loading Texts & Polished Hungarian Copy",
+      "text": "The real loading step now stays on screen the whole time while a lighter, playful loading line appears quietly beneath it instead of replacing it. Explore's catalog loading shows the same live status with a secondary line, added Hungarian translations for the new startup lines, and polished 36 Hungarian loading lines for natural, family-friendly phrasing."
     },
     "And much more."
   ],
