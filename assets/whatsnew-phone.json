@@ -1,15 +1,15 @@
 {
-  "version": "1.2.50",
+  "version": "1.2.51",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Cinema Ambient Light Rework (Real-Time 8 Hz GPU Ambilight)",
-      "text": "Completely rebuilt Ambient Mode with an 8 Hz live 16×9 video lightmap and 2-pass GPU Gaussian blur for seamless 4-sided edge spill (fixing top/bottom sampling), automatic baked-in letterbox & pillarbox detection with hysteresis, OLED true-black floor, and subtitle-safe bottom attenuation."
+      "title": "Independent Menu Aurora & Multi-Layer Background Upgrade",
+      "text": "Added a dedicated Menu Background Glow setting (Off / Subtle / Aurora / Vivid) under Display Settings—completely separated from Player Ambient Light. Upgraded the phone Settings & Search background from a single-colour blob to a 3-layer harmonic aurora with smooth swipe continuity, instant Liquid Glass card refresh, and motion-aware GPU baking."
     },
     {
       "icon": "set_look",
-      "title": "5 Presets, Reactivity Control & Live Settings Preview",
-      "text": "Added Cinema and 6500K Warm Bias presets alongside Off / Subtle / Vivid, plus Calm / Balanced / Dynamic reactivity speed in Display Settings (with an animated live preview card) and Player Quick Tools."
+      "title": "Cinema Ambient Light (Player-Only)",
+      "text": "Real-time 8 Hz GPU-blurred player Ambilight now sits in its own 'Player ambient light' group so player lighting and menu backgrounds never interfere."
     },
     "And much more."
   ],
