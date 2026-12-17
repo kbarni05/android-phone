@@ -1,15 +1,15 @@
 {
-  "version": "1.2.52",
+  "version": "1.2.53",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Unified Detail Page, Pre-Play Profanity Advisories & Editorial Fonts",
-      "text": "Refined the title page with age certification badges, colour-coded pre-play Parents Guide / Profanity advisory pills, and clean editorial synopses (fixing missing ellipsis on truncated text). Switched the default UI font from Inter to Source Sans 3, with live font switching (Source Sans 3, IBM Plex Sans, Open Sans, fixed-opsz Inter) under Display Settings."
+      "title": "Readable Long-Form Text & Balanced Home Hero",
+      "text": "The title page synopsis is now larger and bolder (29 px medium) with roomier line spacing, episode story cards use a larger 26 px body, and Home's featured description is no longer cut down to a tiny two-liner next to the starring line. Long texts are comfortable to read in one sitting."
     },
     {
       "icon": "wn_people",
-      "title": "Character Roles, Home/Explore Cast & UI-Language Trailers",
-      "text": "Cast portraits now show who each actor plays even without a TMDB key, Home & Explore highlight the top 3–4 starring actors, and trailers automatically prefer versions in your UI language with automatic UI-language subtitle fallback."
+      "title": "Cleaner Cast Row & Entity-Safe Names",
+      "text": "Cast portraits and character labels on the title page are larger with wider spacing, duplicate cast entries are merged automatically, and HTML entities in names (such as D&apos;Arcy) are decoded correctly across credits, Home, Explore and the title page."
     },
     "And much more."
   ],

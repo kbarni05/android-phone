@@ -72,14 +72,16 @@ static void home_cast_line(const Item *it, const cJSON *hm, char *out, size_t ca
   cJSON_ArrayForEach(e, js_arr(hm, "cast")) {
     if (n >= 4) break;
     if (!cJSON_IsString(e) || !e->valuestring[0]) continue;
-    o += (size_t)snprintf(out + o, cap - o, "%s%s", n ? ", " : "", e->valuestring);
+    char nb[128]; js_html_unescape(e->valuestring, nb, sizeof nb); if (!nb[0]) continue;
+    o += (size_t)snprintf(out + o, cap - o, "%s%s", n ? ", " : "", nb);
     n++;
   }
   if (!n) cJSON_ArrayForEach(e, js_arr(hm, "links")) {
     if (n >= 4) break;
     if (strcasecmp(js_str(e, "category", ""), "Cast")) continue;
     const char *nm = js_str(e, "name", ""); if (!*nm) continue;
-    o += (size_t)snprintf(out + o, cap - o, "%s%s", n ? ", " : "", nm);
+    char nb[128]; js_html_unescape(nm, nb, sizeof nb); if (!nb[0]) continue;
+    o += (size_t)snprintf(out + o, cap - o, "%s%s", n ? ", " : "", nb);
     n++;
   }
 }
@@ -134,16 +136,16 @@ static float feat_draw(float y) {
       char cast[180]; home_cast_line(hi, hm, cast, sizeof cast);
       if (cast[0]) {
         char cl[240]; snprintf(cl, sizeof cl, "%s: %s", T("Starring"), cast);
-        int csz = tab ? F_SMALL : F_TINY + 1;
-        text_draw(cl, cx, dy0, csz, 500, WHITE_A(196), 0, tw0, al0);
+        int csz = tab ? F_SMALL + 1 : F_SMALL - 1;
+        text_draw(cl, cx, dy0, csz, 500, WHITE_A(202), 0, tw0, al0);
         dy0 += text_line_height(csz) + 8.0f;
       }
       const char *d = js_str(hm, "description", hi->description);
       if (d && *d) {
-        int fsz = tab ? F_BODY - 1 : F_SMALL; float lh0 = tab ? 34.0f : 31.0f;
+        int fsz = tab ? F_BODY + 1 : F_BODY - 1; float lh0 = tab ? 38.0f : 34.0f;
         int lim = cast[0] ? 2 : 3;
-        if (dy0 + lim * lh0 > y + hh - 46) lim = 2;
-        text_draw_wrapped(d, cx, dy0, tw0, lim, fsz, 400, WHITE_A(232), 0, al0, lh0);
+        if (dy0 + lim * lh0 > y + hh - 46) lim = lim > 2 ? 2 : 1;
+        text_draw_wrapped(d, cx, dy0, tw0, lim, fsz, 500, WHITE_A(240), 0, al0, lh0);
       } } /* starring cast + clean editorial synopsis over gradient scrim */
     if (i == F.idx) hit_act(0, y + INS_T + 60, W, hh - 120 - INS_T, feat_act, 0, i);
     gfx_offset_pop(); gfx_opacity_pop(); }
