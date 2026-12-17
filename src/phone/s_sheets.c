@@ -23,6 +23,9 @@
 #include "screens/detail.h"
 #include "core/live.h"
 #include "core/notify.h"
+#include "core/mkvsubs.h"
+#include "core/hproxy.h"
+#include "core/store.h"
 
 /* ---- streams ---- */
 #define MAXS 400
@@ -51,7 +54,7 @@ static void pop_close(int a, int b) { (void)a; (void)b; if (stPopArmed && !ph_ho
 static int stPicked; /* a tab tapped: it stays */
 static void st_cast_act(int a, int b) { (void)a; (void)b; cast_open(); }
 static void only_act(int i, int b) { (void)b; stPicked = 1; if (i == S.only) return; S.only = i; S.v.pos = 0; S.v.vel = 0; }
-static void sort_act(int a, int b) { (void)a; (void)b; S.sortMode = (S.sortMode + 1) % 3; S.v.pos = 0; S.v.vel = 0; pplat_haptic_k(HK_TICK, 0.6f); }
+static void sort_act(int a, int b) { (void)a; (void)b; S.sortMode = (S.sortMode + 1) % 3; char sm[4]; snprintf(sm, sizeof sm, "%d", S.sortMode); store_set("streamsSortMode", sm); S.v.pos = 0; S.v.vel = 0; pplat_haptic_k(HK_TICK, 0.6f); }
 /* a stream's lines as its addon wrote them (people shape them in the addon's settings) */
 /* the streams: the title's logo in the middle, a tab per addon under it (the lit pill gliding), and the chosen
    addon's streams, each a card with its name and its lines as the addon wrote them */
@@ -299,20 +302,53 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
   stFresh = 0;
   if (!shown) { if (!S.done) { ry = top + 380; } else text_draw_wrapped(T("Nothing from this addon."), PAD + 8, top + 30, cw, 3, F_BODY, 500, TXT2, 0, ALIGN_START, 34); }
   gfx_opacity_pop(); gfx_offset_pop(); S.v.max = ry + S.v.pos - bot + 20; gfx_clip_pop();
-  /* the held card's menu: over the list, on the bar's liquid glass */
-  { static Tween pA; static int last = -1; if (stPop >= 0) last = stPop; tween_to(&pA, stPop >= 0 ? 1 : 0, stPop >= 0 ? 0.24f : 0.16f, EASE_WEB); tween_tick(&pA, phDt);
+  /* the held card's menu: over the list, on the bar's liquid glass (+ #4 MKV Header Peek) */
+  { static Tween pA; static int last = -1; static char peekU[SB_URL_MAX];
+    if (stPop >= 0 && stPop != last) {
+      last = stPop; peekU[0] = 0;
+      if (last < S.n && S.s[last].url[0] && !strncmp(S.s[last].url, "http", 4) && !strstr(S.s[last].url, ".m3u8")) {
+        if (S.s[last].hdrs[0] || S.s[last].rhdrs[0]) hproxy_url(S.s[last].url, S.s[last].hdrs, S.s[last].rhdrs, peekU, sizeof peekU);
+        else snprintf(peekU, sizeof peekU, "%s", S.s[last].url);
+        mkv_peek_start(peekU);
+      }
+    }
+    tween_to(&pA, stPop >= 0 ? 1 : 0, stPop >= 0 ? 0.24f : 0.16f, EASE_WEB); tween_tick(&pA, phDt);
     { float a1, b1, c1, d1; int h1; if (!ph_finger(&a1, &b1, &c1, &d1, &h1)) stPopArmed = 1; } /* (the hold's own lift is no tap on the menu) */
     if (pA.v > 0.01f && last >= 0 && last < S.n) { const Stream *st = &S.s[last]; StInfo si; st_info(st, &si);
       const char *lb[4] = { T("Play"), ph_ext_player_on() ? T("Play in your player") : T("Play in another app"), st->p2p ? T("Copy magnet link") : T("Copy link"), T("Download") }; const char *ic[4] = { "p_play", "ph_ext", "st_link", "ph_down" }; int n = dlMode ? 3 : 4;
-      float mw = SB_W - 2 * PAD - 40, ih = 92, mh = 110 + n * ih + 16, mx = (SB_W - mw) / 2, my = SB_H / 2 - mh / 2, k = pA.v;
+      char pkTxt[360] = ""; int pkLines = 0;
+      if (peekU[0]) {
+        MkvPeek pk;
+        if (mkv_peek_get(peekU, &pk)) {
+          if (pk.state == 0) snprintf(pkTxt, sizeof pkTxt, "%s", T("Inspecting file tracks…"));
+          else if (pk.state == 1) {
+            size_t o = 0;
+            if (pk.vcodec[0]) o += snprintf(pkTxt + o, sizeof pkTxt - o, "%s%s", pk.vcodec, pk.dvProfile > 0 ? (pk.dvEl ? " · DV P7 (EL)" : " · DV") : "");
+            if (pk.naudio > 0 && o + 12 < sizeof pkTxt) {
+              o += snprintf(pkTxt + o, sizeof pkTxt - o, "%s", o ? "\n" : "");
+              for (int j = 0; j < pk.naudio && j < 4 && o + 16 < sizeof pkTxt; j++) o += snprintf(pkTxt + o, sizeof pkTxt - o, "%s%s", j ? " · " : "", pk.audio[j]);
+            }
+            if (pk.nsubs > 0 && o + 12 < sizeof pkTxt) {
+              o += snprintf(pkTxt + o, sizeof pkTxt - o, "%s%s: ", o ? "\n" : "", T("Subtitles"));
+              for (int j = 0; j < pk.nsubs && j < 8 && o + 10 < sizeof pkTxt; j++) o += snprintf(pkTxt + o, sizeof pkTxt - o, "%s%s", j ? ", " : "", pk.subs[j]);
+            }
+          }
+        }
+      }
+      float mw = SB_W - 2 * PAD - 40, ih = 92;
+      if (pkTxt[0]) pkLines = text_wrap_count(pkTxt, mw - 64, 4, F_TINY, 600, 0);
+      float pkH = pkLines > 0 ? (pkLines * 28.0f + 22.0f) : 0;
+      float headH = 110 + pkH;
+      float mh = headH + n * ih + 16, mx = (SB_W - mw) / 2, my = SB_H / 2 - mh / 2, k = pA.v;
       /* the page behind: frosted and dimmed (calm), then the card on the bar's liquid glass over it */
       { ph_glass_grab_still(k < 0.999f); gfx_opacity_push(k); ph_glass(0, 0, SB_W, SB_H, 0, RGBA(8, 7, 12, 150)); gfx_opacity_pop(); }
       gfx_opacity_push(k); hit_shield(0, 0, SB_W, SB_H); hit_act(0, 0, SB_W, SB_H, pop_close, 0, 0);
       gfx_scale_push(0.92f + 0.08f * k, 0.92f + 0.08f * k, SB_W / 2, my + mh / 2);
       extern void ph_glass_grab_liquid(void); extern void ph_liquid_bubble(float x, float y, float w, float h, float r, float press); { extern void ph_liquid_sheet(float x, float y, float w, float h, float r, int moving); ph_liquid_sheet(mx, my, mw, mh, 40, k < 0.999f); } gfx_rrect(mx, my, mw, mh, 40, RGBA(22, 20, 30, 150)); gfx_ring(mx, my, mw, mh, 40, 1, WHITE_A(34));
       text_draw(si.name, mx + 32, my + 30, F_BODY, 800, TXT, 0, mw - 64, ALIGN_START); if (si.title[0]) text_draw(si.title, mx + 32, my + 70, F_TINY + 1, 500, TXT3, 0, mw - 64, ALIGN_START);
-      gfx_rect(mx + 28, my + 104, mw - 56, 1, WHITE_A(26)); /* (under its name) */
-      for (int q = 0; q < n; q++) { float iy = my + 110 + q * ih; float pk = press_k(mx + 12, iy, mw - 24, ih - 8); if (pk > 0) gfx_rrect(mx + 12, iy, mw - 24, ih - 8, 24, WHITE_A((int)(26 * pk)));
+      if (pkLines > 0) text_draw_wrapped(pkTxt, mx + 32, my + 104, mw - 64, 4, F_TINY, 600, RGB(0x6c, 0xf5, 0xc2), 0, ALIGN_START, 28);
+      gfx_rect(mx + 28, my + headH - 6, mw - 56, 1, WHITE_A(26)); /* (under its name / tracks) */
+      for (int q = 0; q < n; q++) { float iy = my + headH + q * ih; float pk = press_k(mx + 12, iy, mw - 24, ih - 8); if (pk > 0) gfx_rrect(mx + 12, iy, mw - 24, ih - 8, 24, WHITE_A((int)(26 * pk)));
         icon_draw(ic[q], mx + 34, iy + (ih - 8) / 2 - 20, 40, WHITE_A(230)); text_draw(lb[q], mx + 96, iy + (ih - 8) / 2 - text_line_height(F_BODY) / 2.0f, F_BODY, 650, TXT, 0, mw - 130, ALIGN_START);
         hit_act(mx + 12, iy, mw - 24, ih - 8, pop_act, q, 0); }
       gfx_scale_pop(); gfx_opacity_pop(); } }
@@ -326,7 +362,7 @@ void ph_streams_show(const Item *it, const char *vid, const char *epLabel) { int
   if (!pick && sb_local_stream) { Stream ls; if (sb_local_stream(it->id, vid, &ls)) { app_play(&ls, it->type, it->id, vid, 0); return; } } /* a download of it (done, or coming in order): plays at once */
   dlMode = 0;
   if (S.tok) sb_streams_cancel(S.tok); if (!S.s) S.s = malloc(MAXS * sizeof(Stream));
-  S.it = *it; snprintf(S.vid, sizeof S.vid, "%s", vid); snprintf(S.ep, sizeof S.ep, "%s", epLabel ? epLabel : ""); S.n = 0; S.done = 0; S.pending = S.count = 0; memset(&S.v, 0, sizeof S.v); S.only = -1; S.sortMode = 0; S.best = -1; stPicked = 0; stHoldSkip = 1; stPop = -1; memset(rowAt, 0, sizeof rowAt); stFresh = 1;
+  S.it = *it; snprintf(S.vid, sizeof S.vid, "%s", vid); snprintf(S.ep, sizeof S.ep, "%s", epLabel ? epLabel : ""); S.n = 0; S.done = 0; S.pending = S.count = 0; memset(&S.v, 0, sizeof S.v); S.only = -1; S.sortMode = atoi(store_get("streamsSortMode", "0")) % 3; if (S.sortMode < 0) S.sortMode = 0; S.best = -1; stPicked = 0; stHoldSkip = 1; stPop = -1; memset(rowAt, 0, sizeof rowAt); stFresh = 1;
   S.na = sb_stream_addons(it->type, vid, S.addons, 12);
   ph_sheet_open(&stSheet); S.tok = sb_streams_ex(it->type, vid, part, done, ans, NULL);
 }

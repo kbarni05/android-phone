@@ -25,7 +25,7 @@
 
 /* the streams behind local addresses: a few at a time is plenty (the one playing, the next episode's) */
 #define NENT 8
-typedef struct { unsigned id; char url[4096], req[512], resp[256]; const HpTapOps *tap; void *tapUd; char fin[4096]; int own, lastSt, lastBad; } Ent; /* tap: the TV's own bytes looked at as they pass (hproxy_tap_url); fin: where its address led last (redirects), asked straight next time */
+typedef struct { unsigned id; char url[4096], req[512], resp[256]; const HpTapOps *tap; void *tapUd; char fin[4096]; int own, lastSt, lastBad, lastOkSt, resumes; long long totalBytes; double mbps; Uint32 lastByteAt; } Ent; /* tap: the TV's own bytes looked at as they pass (hproxy_tap_url); fin: where its address led last (redirects), asked straight next time */
 static Ent ents[NENT]; static int entAt; static unsigned nextId = 1;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static int paceN; static double paceLen, paceWall, paceRead; /* (under mu) */
@@ -34,9 +34,9 @@ static int lsock = -1, port;
 
 static int send_all(int fd, const void *p, size_t n) { const char *c = p; while (n) { ssize_t k = send(fd, c, n, MSG_NOSIGNAL); if (k <= 0) return 0; c += k; n -= (size_t)k; } return 1; }
 /* one answer's head, kept until its end so it is sent once, for the last hop (redirects are followed here) */
-typedef struct { int fd, head, sent, status, failed; char hdr[2048]; size_t hl; const Ent *e;
+typedef struct { int fd, head, sent, status, failed; char hdr[2048]; size_t hl; const Ent *e; unsigned entId;
   int pl, sniff, maybeBad, badPage, clientClosed, resuming, resOk, locTrunc; char base[4096]; unsigned char *buf; size_t bl, bc; char pend[3072]; int pendN;
-  int viaFin, retry; long long at, end, resAt; Uint32 reqT0; void *tapSt; unsigned tapId; } Conn; /* at: the file offset of the next byte to the TV; end: expected exclusive end offset (-1 unknown); tapSt: its tap's state (NULL none) */
+  int viaFin, retry; long long at, end, resAt, winBytes; Uint32 reqT0, winT0; void *tapSt; unsigned tapId; } Conn; /* at: the file offset of the next byte to the TV; end: expected exclusive end offset (-1 unknown); tapSt: its tap's state (NULL none) */
 /* pl: an HLS playlist, kept whole to be rewritten; base: its address after redirects; sniff: its first bytes awaited
    (a playlist by its content though not by its address or type), its head (pend) held until they tell */
 /* an address another one points to (a playlist's line, a redirect): absolute, from the root, or beside it */
@@ -70,7 +70,27 @@ static int client_gone(int fd) {
   return 0;
 }
 /* the held head and what came so far, sent as they are: not a playlist after all */
-static int sniff_pass(Conn *c) { c->sniff = 0; c->sent = 1; int ok = send_all(c->fd, c->pend, (size_t)c->pendN) && (!c->bl || send_all(c->fd, c->buf, c->bl)); if (ok) { c->at += (long long)c->bl; tap_feed(c, c->buf, c->bl); } else { c->clientClosed = 1; c->failed = 1; } c->bl = 0; return ok; }
+static void stat_bytes(Conn *c, size_t n) {
+  if (!n || !c->entId) return;
+  Uint32 now = SDL_GetTicks();
+  if (!c->winT0) c->winT0 = now;
+  c->winBytes += (long long)n;
+  Uint32 dt = now - c->winT0;
+  if (dt >= 400 || c->winBytes >= (256 << 10)) {
+    double inst = dt > 10 ? (double)c->winBytes * 8.0 / ((double)dt * 1000.0) : 0.0;
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < NENT; i++) if (ents[i].id == c->entId) {
+      ents[i].totalBytes += c->winBytes;
+      ents[i].lastByteAt = now;
+      if (c->status >= 200 && c->status < 300) ents[i].lastOkSt = c->status;
+      if (inst > 0.01) ents[i].mbps = ents[i].mbps > 0.01 ? ents[i].mbps * 0.65 + inst * 0.35 : inst;
+      break;
+    }
+    pthread_mutex_unlock(&mu);
+    c->winBytes = 0; c->winT0 = now;
+  }
+}
+static int sniff_pass(Conn *c) { c->sniff = 0; c->sent = 1; int ok = send_all(c->fd, c->pend, (size_t)c->pendN) && (!c->bl || send_all(c->fd, c->buf, c->bl)); if (ok) { c->at += (long long)c->bl; stat_bytes(c, c->bl); tap_feed(c, c->buf, c->bl); } else { c->clientClosed = 1; c->failed = 1; } c->bl = 0; return ok; }
 static const char *const PASS[] = { "content-type:", "content-length:", "content-range:", "accept-ranges:", "last-modified:", "etag:", NULL };
 static int overridden(const Ent *e, const char *line) { /* the addon's response headers win over the server's */
   const char *c = strchr(line, ':'); if (!c) return 0; size_t n = (size_t)(c - line);
@@ -130,17 +150,17 @@ static void on_hdr(const char *line, void *ud) {
     for (const char *p = c->e->resp; *p && k < (int)sizeof head - 4; ) { const char *nl = strchr(p, '\n'); size_t l = nl ? (size_t)(nl - p) : strlen(p); k += snprintf(head + k, sizeof head - k, "%.*s\r\n", (int)l, p); if (!nl) break; p = nl + 1; }
     k += snprintf(head + k, sizeof head - k, "Connection: close\r\n\r\n");
     k = k < (int)sizeof head ? k : (int)sizeof head - 1;
-    if (c->status < 300 && !c->head) { memcpy(c->pend, head, (size_t)k); c->pendN = k; c->sniff = 1; return; } /* its first bytes decide (nothing sent yet) */
+    if (c->status < 300 && !c->head) { memcpy(c->pend, head, (size_t)k); c->pendN = k; c->sniff = 1; return; } /* its first bytes decide (nothing sent to TV yet) */
     c->sent = 1; if (!send_all(c->fd, head, (size_t)k)) { c->clientClosed = 1; c->failed = 1; } return; }
   for (int i = 0; PASS[i]; i++) if (!strncasecmp(line, PASS[i], strlen(PASS[i])) && !overridden(c->e, line)) { size_t l = strlen(line); if (c->hl + l < sizeof c->hdr) { memcpy(c->hdr + c->hl, line, l); c->hl += l; } }
 }
 static int on_body(const unsigned char *p, size_t n, void *ud) { Conn *c = ud; if (c->failed) return 0;
   if (!p) {
-    if (client_gone(c->fd)) { c->clientClosed = 1; c->failed = 1; return 0; }
+    if (client_gone(c->fd)) { c->clientClosed = 1; c->failed = 1; return 0; } /* TV abandoned this request: stop upstream immediately */
     if (c->resuming && !c->resOk && SDL_GetTicks() - c->reqT0 > 15000) { c->failed = 1; return 0; }
-    if (!c->resuming && !c->sent && !c->sniff && SDL_GetTicks() - c->reqT0 > 25000) { c->failed = 1; return 0; }
+    if (!c->resuming && !c->sent && !c->sniff && SDL_GetTicks() - c->reqT0 > 25000) { c->failed = 1; return 0; } /* TTFB wait cap */
     return 1; }
-  if (c->resuming) { if (!c->resOk) return 0; if (!send_all(c->fd, p, n)) { c->clientClosed = 1; c->failed = 1; return 0; } c->at += (long long)n; tap_feed(c, p, n); return 1; }
+  if (c->resuming) { if (!c->resOk) return 0; if (!send_all(c->fd, p, n)) { c->clientClosed = 1; c->failed = 1; return 0; } c->at += (long long)n; stat_bytes(c, n); tap_feed(c, p, n); return 1; }
   if (!c->sent && !c->sniff) return 1;
   if (c->sniff) { if (!buf_add(c, p, n)) { c->failed = 1; return 0; } int m = m3u_start(c->buf, c->bl); if (m < 0) return 1;
     if (m) { c->sniff = 0; c->pl = 1; c->sent = 1; return 1; }
@@ -148,7 +168,7 @@ static int on_body(const unsigned char *p, size_t n, void *ud) { Conn *c = ud; i
     return sniff_pass(c); } /* a playlist by its first line: kept whole as one */
   if (c->pl) { if (c->bl + n > 8u << 20) { c->failed = 1; return 0; } /* (a playlist is a few KB; 8 MB is not one) */
     if (!buf_add(c, p, n)) { c->failed = 1; return 0; } return 1; }
-  if (!send_all(c->fd, p, n)) { c->clientClosed = 1; c->failed = 1; return 0; } c->at += (long long)n; tap_feed(c, p, n); return 1; }
+  if (!send_all(c->fd, p, n)) { c->clientClosed = 1; c->failed = 1; return 0; } c->at += (long long)n; stat_bytes(c, n); tap_feed(c, p, n); return 1; }
 /* an HLS playlist through here: every address in it (variants, segments, keys, init sections, audio and subtitle
    renditions) made one of ours, so each is fetched with the stream's headers too. Before, the playlist came through
    with them and everything it named went straight to its server without: a stream whose server checks them played
@@ -190,7 +210,7 @@ static double mono_s(void);
    line has 14 and the film needs 12): the next stretch read as three pieces on three connections at once, put in the
    ring in order; three at most */
 #define LANES 3
-#define LANE_BELOW (2 << 20) /* bytes a second one connection brings, below which reading on takes LANES at once */
+#define LANE_BELOW (6 << 20) /* (#147: bytes/s below which reading on uses LANES at once — 48 Mbit/s so 20 Mbit/s single-conn debrid lines parallelize for 4K DV/DTS) */
 typedef struct { char url[4096]; NetRange *net; long long size; unsigned char *ring; long long start; int len; volatile int *stop; int contig, cap; double rate; NetRange *lane[LANES]; int lanesSaid; pthread_t warm[LANES]; int warmOn[LANES]; } Reader; /* warm: a lane's connection opened (TLS and all) as the conversion opens, before it is needed */ /* cap: the ring's size; rate: bytes a second the last reading-on request came at */
 static int ring_put(Reader *r, long long at, const unsigned char *b, int n) { /* appends at = start + len */
   for (int i = 0; i < n; ) { int o = (int)((at + i) % r->cap), k = n - i < r->cap - o ? n - i : r->cap - o; memcpy(r->ring + o, b + i, k); i += k; }
@@ -225,15 +245,15 @@ static int rd_read(void *ud, long long pos, unsigned char *buf, int n) {
   if (!(pos >= r->start && pos < r->start + r->len)) {
     long long end = r->start + r->len, at = pos;
     if (r->len && pos >= end && pos - end < (1 << 20)) at = end; else { r->start = pos; r->len = 0; } /* a short hop forward reads through */
-    int want = 512 << 10; /* a seek's first look: a small one */
-    if (r->contig > 2) { int top = WANT_MAX < r->cap / 2 ? WANT_MAX : r->cap / 2; double w = r->rate; want = w < WANT_MIN ? WANT_MIN : w > top ? top : (int)w; if (want < WANT_MIN) want = WANT_MIN; } /* reading on: about a second of what the line brings */
+    int want = 1 << 20; /* (#147: 1 MiB seek read instead of 512 KiB, and ramp on contig >= 1 to cut post-seek round-trips) */
+    if (r->contig >= 1) { int top = WANT_MAX < r->cap / 2 ? WANT_MAX : r->cap / 2; double w = r->rate; want = w < WANT_MIN ? WANT_MIN : w > top ? top : (int)w; if (want < WANT_MIN) want = WANT_MIN; } /* reading on: about a second of what the line brings */
     static int oneLane = -1; if (oneLane < 0) oneLane = getenv("SB_DTS_ONE_LANE") != NULL; /* (development: one connection, as before, to compare) */
-    if (!oneLane && r->contig > 2 && r->rate > 0 && r->rate < LANE_BELOW && !(r->stop && *r->stop) && lanes_read(r, at)) goto got; /* (a slow connection: several at once) */
+    if (!oneLane && r->contig >= 1 && r->rate > 0 && r->rate < LANE_BELOW && !(r->stop && *r->stop) && lanes_read(r, at)) goto got; /* (a slow connection: several at once) */
     for (int tries = 0;; tries++) {
       if (r->stop && *r->stop) return -1;
       unsigned char *b = NULL; long g = 0; long long total = -1; int st = 0;
       double t0 = mono_s(); int e = net_range_get(r->net, r->url, at, want, &b, &g, &total, &st, 15000); double dt = mono_s() - t0;
-      if (g > 0 && r->contig > 2 && dt > 0.05) r->rate = (double)g / dt; /* (what this one came at: the next one's size) */
+      if (g > 0 && r->contig >= 1 && dt > 0.05) r->rate = (double)g / dt; /* (what this one came at: the next one's size) */
       if (total > 0) r->size = total;
       if (g > 0) { ring_put(r, at, b, (int)g); free(b); break; }
       free(b);
@@ -406,14 +426,19 @@ static void *serve(void *a) {
       long long rgAt = 0; if (rg) sscanf(rg, "bytes=%lld", &rgAt);
       int useFin = e.tap && e.fin[0] && !(us && !strncmp(us, "/u/", 3)); Conn c; int st = 0; Uint32 tq = SDL_GetTicks();
       for (int pass = 0; pass < 2; pass++) { /* (a tapped stream: where its address led last, then the address itself if that fails) */
-        memset(&c, 0, sizeof c); c.fd = fd; c.e = &e; c.head = !strcmp(method, "HEAD"); c.viaFin = useFin && !pass; c.at = rgAt; c.end = -1; c.reqT0 = SDL_GetTicks();
+        memset(&c, 0, sizeof c); c.fd = fd; c.e = &e; c.entId = id; c.head = !strcmp(method, "HEAD"); c.viaFin = useFin && !pass; c.at = rgAt; c.end = -1; c.reqT0 = SDL_GetTicks();
         const char *go = c.viaFin ? e.fin : target; snprintf(c.base, sizeof c.base, "%s", go); c.pl = looks_playlist(target);
         if (e.tap && !c.head && !c.pl) c.tapId = id;
         st = net_pipe_sync(go, hdrs, c.head, on_hdr, on_body, &c, c.pl ? 60 : 0);
-        if (c.viaFin && !c.sent && !c.clientClosed && !c.retry) c.retry = 1;
+        if (c.viaFin && !c.sent && !c.clientClosed && !c.retry) c.retry = 1; /* any pre-send drop on cached redirect: retry from start */
         if (!c.retry) break;
         if (c.tapSt) { e.tap->close(c.tapSt); c.tapSt = NULL; }
+      if (c.winBytes > 0) {
+        pthread_mutex_lock(&mu); for (int i = 0; i < NENT; i++) if (ents[i].id == id) { ents[i].totalBytes += c.winBytes; ents[i].lastByteAt = SDL_GetTicks(); if (c.status >= 200 && c.status < 300) ents[i].lastOkSt = c.status; break; } pthread_mutex_unlock(&mu);
+        c.winBytes = 0;
+      }
         free(c.buf); fprintf(stderr, "[hproxy] the address it led to answered %d: from the start again\n", c.status); pthread_mutex_lock(&mu); for (int i = 0; i < NENT; i++) if (ents[i].id == id) ents[i].fin[0] = 0; pthread_mutex_unlock(&mu); }
+      /* transparent mid-stream upstream resume: if CDN/proxy dropped the connection while TV is still reading, resume at exact byte offset without closing TV's socket */
       if (c.sent && !c.head && !c.pl && !c.sniff && !c.clientClosed && c.end > 0 && c.at < c.end) {
         pthread_mutex_lock(&mu); for (int i = 0; i < NENT; i++) if (ents[i].id == id) ents[i].fin[0] = 0; pthread_mutex_unlock(&mu);
         for (int resTries = 0; resTries < 3 && !c.clientClosed && c.at < c.end; ) {
@@ -427,10 +452,17 @@ static void *serve(void *a) {
           fprintf(stderr, "[hproxy] upstream dropped at %lld/%lld: resuming (%d/3)\n", prevAt, c.end, resTries + 1);
           st = net_pipe_sync(target, rh, 0, on_hdr, on_body, &c, 0);
           c.resuming = 0;
-          if (c.at > prevAt) resTries = 0; else resTries++;
+          if (c.at > prevAt) {
+            pthread_mutex_lock(&mu); for (int i = 0; i < NENT; i++) if (ents[i].id == id) { ents[i].resumes++; break; } pthread_mutex_unlock(&mu);
+            resTries = 0;
+          } else resTries++;
         }
       }
       if (c.tapSt) { e.tap->close(c.tapSt); c.tapSt = NULL; }
+      if (c.winBytes > 0) {
+        pthread_mutex_lock(&mu); for (int i = 0; i < NENT; i++) if (ents[i].id == id) { ents[i].totalBytes += c.winBytes; ents[i].lastByteAt = SDL_GetTicks(); if (c.status >= 200 && c.status < 300) ents[i].lastOkSt = c.status; break; } pthread_mutex_unlock(&mu);
+        c.winBytes = 0;
+      }
       if (e.tap && !c.failed && !c.locTrunc && c.sent && c.status >= 200 && c.status < 300 && strcmp(c.base, target) && strncmp(c.base, "http://127.0.0.1", 16) && strlen(c.base) < sizeof ents[0].fin - 1) { pthread_mutex_lock(&mu); for (int i = 0; i < NENT; i++) if (ents[i].id == id) snprintf(ents[i].fin, sizeof ents[i].fin, "%s", c.base); pthread_mutex_unlock(&mu); } /* (a debrid link's redirect: each seek asked it again, a second or two each) */
       if (getenv("SB_HPROXY_LOG")) { const char *q = strpbrk(target, "?"); const char *b2 = target; for (const char *p2 = target; *p2 && (!q || p2 < q); p2++) if (*p2 == '/') b2 = p2 + 1; int bl = (int)(q ? q - b2 : (long)strlen(b2)); fprintf(stderr, "[hproxy] %s %.*s -> %d (%s, %u ms)\n", c.head ? "HEAD" : "GET", bl > 60 ? 60 : bl, b2, c.status, c.pl ? "playlist" : "data", SDL_GetTicks() - tq); } /* (development: what the TV fetched through here) */
       if (c.sniff) { if (!c.failed && !(c.maybeBad && looks_text_err(c.buf, c.bl))) sniff_pass(&c); else { if (c.maybeBad && !c.failed) c.badPage = 1; const char *b = "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; send_all(fd, b, strlen(b)); } } /* (it ended before its first line said anything) */
@@ -494,11 +526,27 @@ int hproxy_last_err(const char *localUrl, int *httpStatus, int *badPage) {
   }
   pthread_mutex_unlock(&mu); return hit;
 }
+int hproxy_stats(const char *localUrl, double *mbps, long long *bytes, int *resumes, int *httpSt) {
+  if (mbps) *mbps = 0; if (bytes) *bytes = 0; if (resumes) *resumes = 0; if (httpSt) *httpSt = 0;
+  unsigned id; const char *p = localUrl ? strstr(localUrl, "/s/") : NULL; if (!p || sscanf(p, "/s/%u", &id) != 1) return 0;
+  int hit = 0; Uint32 now = SDL_GetTicks();
+  pthread_mutex_lock(&mu);
+  for (int i = 0; i < NENT; i++) if (ents[i].id == id) {
+    double r = ents[i].mbps;
+    if (ents[i].lastByteAt && now - ents[i].lastByteAt > 3500) r = 0;
+    if (mbps) *mbps = r;
+    if (bytes) *bytes = ents[i].totalBytes;
+    if (resumes) *resumes = ents[i].resumes;
+    if (httpSt) *httpSt = ents[i].lastSt ? ents[i].lastSt : ents[i].lastOkSt;
+    hit = 1; break;
+  }
+  pthread_mutex_unlock(&mu); return hit;
+}
 int hproxy_url(const char *url, const char *req, const char *resp, char *out, size_t cap) {
   if (!start()) { snprintf(out, cap, "%s", url); return 0; }
   pthread_mutex_lock(&mu);
   Ent *e = NULL; for (int i = 0; i < NENT; i++) if (ents[i].id && !ents[i].own && !strcmp(ents[i].url, url) && !strcmp(ents[i].req, req ? req : "") && !strcmp(ents[i].resp, resp ? resp : "")) e = &ents[i];
-  if (!e) { e = &ents[entAt]; entAt = (entAt + 1) % NENT; ent_untap(e); e->fin[0] = 0; e->own = 0; e->lastSt = 0; e->lastBad = 0; e->id = nextId++; snprintf(e->url, sizeof e->url, "%s", url); snprintf(e->req, sizeof e->req, "%s", req ? req : ""); snprintf(e->resp, sizeof e->resp, "%s", resp ? resp : ""); }
+  if (!e) { e = &ents[entAt]; entAt = (entAt + 1) % NENT; ent_untap(e); memset(e, 0, sizeof *e); e->id = nextId++; snprintf(e->url, sizeof e->url, "%s", url); snprintf(e->req, sizeof e->req, "%s", req ? req : ""); snprintf(e->resp, sizeof e->resp, "%s", resp ? resp : ""); }
   else { e->lastSt = 0; e->lastBad = 0; }
   /* the file's name stays at the end: players and the subtitle reader guess the container from it */
   const char *q = strchr(url, '?'), *sl = url; for (const char *p = url; *p && (!q || p < q); p++) if (*p == '/') sl = p + 1;
