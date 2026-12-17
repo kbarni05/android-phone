@@ -116,11 +116,17 @@ static void deliver(Job *j) {
   if (!*url) { j->cb(NULL, js_str(o, "err", "unavailable"), j->ud); cJSON_Delete(o); return; }
   Trailer *t = calloc(1, sizeof *t); const char *hls = js_str(o, "hls", ""), *alt = js_str(o, "alt", "");
   int isDash = strstr(url, ".mpd") != NULL;
+#ifdef SB_PHONE
   /* Localized DASH .mpd takes priority (with IMDb MP4 in alt/down); else HLS when Auto, or explicit MP4 */
   int explicitQ = strcmp(store_get("trailerQuality", "auto"), "auto") != 0;
   if (isDash) { cpy(t->url, sizeof t->url, url); if (*alt) cpy(t->alt, sizeof t->alt, alt); cpy(t->mime, sizeof t->mime, "application/dash+xml"); }
   else if (*hls && !j->lq && !explicitQ) { cpy(t->url, sizeof t->url, hls); cpy(t->alt, sizeof t->alt, url); cpy(t->mime, sizeof t->mime, "application/x-mpegurl"); }
   else { cpy(t->url, sizeof t->url, url); if (*alt) cpy(t->alt, sizeof t->alt, alt); else if (*hls) cpy(t->alt, sizeof t->alt, hls); cpy(t->mime, sizeof t->mime, "video/mp4"); }
+#else
+  /* (#161: prefer progressive MP4 over HLS on webOS — webOS 11.2 hangs on IMDb HLS streams; localized DASH .mpd keeps IMDb MP4 in alt/down) */
+  if (*url) { cpy(t->url, sizeof t->url, url); if (*alt) cpy(t->alt, sizeof t->alt, alt); else if (*hls) cpy(t->alt, sizeof t->alt, hls); cpy(t->mime, sizeof t->mime, isDash ? "application/dash+xml" : "video/mp4"); }
+  else { cpy(t->url, sizeof t->url, hls); cpy(t->mime, sizeof t->mime, "application/x-mpegurl"); }
+#endif
   { int n = 0; const cJSON *d; cJSON_ArrayForEach(d, js_arr(o, "down")) if (n < 2 && cJSON_IsString(d) && *d->valuestring) cpy(t->down[n++], sizeof t->down[0], d->valuestring); }
   cpy(t->name, sizeof t->name, js_str(o, "name", "Trailer")); t->runtime = (int)js_num(o, "runtime", 0); cpy(t->source, sizeof t->source, js_str(o, "source", ""));
   const cJSON *s; cJSON_ArrayForEach(s, js_arr(o, "subs")) { if (t->nsubs >= TRAILER_MAX_SUBS) break; TrailerSub *d = &t->subs[t->nsubs++];
@@ -176,8 +182,13 @@ static void on_hls(int st, const unsigned char *body, size_t len, void *ud) {
 }
 static void reply(Job *j, cJSON *o) {
   if (j->sent) { cJSON_Delete(o); return; }
+#ifdef SB_PHONE
   if (*js_str(o, "hls", "") && !j->lq) { HlsReq *r = malloc(sizeof *r); r->j = j; r->o = o; j->refs++;
     net_get_timeout(js_str(o, "hls", ""), 4000, on_hls, r); return; }
+#else
+  if (!*js_str(o, "url", "") && *js_str(o, "hls", "") && !j->lq) { HlsReq *r = malloc(sizeof *r); r->j = j; r->o = o; j->refs++;
+    net_get_timeout(js_str(o, "hls", ""), 4000, on_hls, r); return; }
+#endif
   send(j, o);
 }
 
@@ -277,6 +288,7 @@ static void on_innertube(int st, const unsigned char *body, size_t len, void *ud
       int itag = (int)js_num(f, "itag", 0);
       if (itag == 22) hi = u; else if (itag == 18) lo = u; else if (!*lo) lo = u;
     }
+    /* Adaptive MP4 (avc1 video + mp4a audio) for MPEG-DASH playback when YouTube omits legacy muxed formats */
     const cJSON *v1080 = NULL, *v720 = NULL, *v480 = NULL, *aBest = NULL; int aScore = -1;
     cJSON_ArrayForEach(f, js_arr(js_obj(j, "streamingData"), "adaptiveFormats")) {
       const char *u = js_str(f, "url", ""), *mt = js_str(f, "mimeType", "");
@@ -323,6 +335,7 @@ static void on_innertube(int st, const unsigned char *body, size_t len, void *ud
       cJSON *s = cJSON_CreateObject(); cJSON_AddStringToObject(s, "name", snm); cJSON_AddStringToObject(s, "lang", lang); cJSON_AddStringToObject(s, "url", bu); cJSON_AddStringToObject(s, "kind", "timedtext");
       cJSON_AddItemToArray(subs, s);
     }
+    /* Synthesize a YouTube auto-translated UI-language caption track when captions exist without a native UI-language track */
     if (r->lang[0] && strcmp(r->lang, "en") && !hasWant && *enUrl && strlen(enUrl) < 1480) {
       char tu[1536]; snprintf(tu, sizeof tu, "%s&tlang=%s", enUrl, r->lang);
       cJSON *s = cJSON_CreateObject();
@@ -334,7 +347,7 @@ static void on_innertube(int st, const unsigned char *body, size_t len, void *ud
     }
     if (*lo || *hi || dash || cJSON_GetArraySize(subs)) {
       out = cJSON_CreateObject(); cJSON_AddStringToObject(out, "lo", lo); cJSON_AddStringToObject(out, "hi", hi);
-      cJSON_AddNumberToObject(out, "len", js_numstr(js_obj(j, "videoDetails"), "lengthSeconds", 0));
+      cJSON_AddNumberToObject(out, "len", js_numstr(js_obj(j, "videoDetails"), "lengthSeconds", 0)); /* to match it against IMDb's cuts */
       cJSON_AddStringToObject(out, "title", js_str(js_obj(j, "videoDetails"), "title", ""));
       if (dash) cJSON_AddItemToObject(out, "dash", dash);
       cJSON_AddItemToObject(out, "subs", subs);
@@ -394,7 +407,7 @@ static int tr_qual_pref(void) {
   if (!strcmp(q, "480p")) return 480;
   if (!strcmp(q, "720p")) return 720;
   if (!strcmp(q, "1080p")) return 1080;
-  return 0;
+  return 0; /* auto */
 }
 static const char *yt_pick(const cJSON *c, int lq) {
   (void)lq;
@@ -629,7 +642,7 @@ static void loc_fin(Job *j, cJSON *res) {
   if (j->locFired) { cJSON_Delete(res); return; }
   j->locFired = 1; j->locRes = res;
   if (++j->got == j->need) decide(j);
-  job_unref(j);
+  job_unref(j); /* the timer/task ref */
 }
 static void on_loc_yt(cJSON *res, void *ud) {
   Job *j = ud;
@@ -716,7 +729,8 @@ static void imdb_reply(Job *j, const cJSON *v, const cJSON *subs) {
   const char *lo = js_str(v, "lo", ""), *hi = js_str(v, "hi", ""), *full = js_str(v, "full", "");
   const char *u = imdb_best_mp4(v);
   cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "url", u); cJSON_AddStringToObject(o, "hls", js_str(v, "hls", ""));
-  { cJSON *dn = cJSON_AddArrayToObject(o, "down"); const char *all[3] = { full, hi, lo }; int past = 0;
+  { /* always keep lower MP4 definitions sharpest-first so both background & fullscreen trailers can step down on error or stutter */
+    cJSON *dn = cJSON_AddArrayToObject(o, "down"); const char *all[3] = { full, hi, lo }; int past = 0;
     for (int i = 0; i < 3; i++) { if (all[i] == u || (*u && !strcmp(all[i], u))) { past = 1; continue; } if (past && *all[i]) cJSON_AddItemToArray(dn, cJSON_CreateString(all[i])); } }
   cJSON_AddStringToObject(o, "name", js_str(v, "name", "Trailer")); cJSON_AddNumberToObject(o, "runtime", js_num(v, "run", 0)); cJSON_AddStringToObject(o, "source", "imdb");
   cJSON_AddItemToObject(o, "subs", subs ? cJSON_Duplicate(subs, 1) : cJSON_CreateArray());
@@ -736,6 +750,7 @@ static void on_yt_url(Job *j, const char *url, const char *err) {
 }
 static void decide(Job *j) {
   const cJSON *list = j->imdbList; int nl = cJSON_GetArraySize(list), nc = cJSON_GetArraySize(j->caps);
+  /* Prefer UI-language localized trailer when available, with IMDb MP4 queued as automatic fallback */
   if (j->locRes) {
     char locUrl[2048];
     if (yt_pick_stream(j->locRes, locUrl, sizeof locUrl)) {
