@@ -60,6 +60,29 @@ static uint32_t disc_page(void) { return col_mix(PAGE | 0xff000000u, ACC | 0xff0
 static char swOld[600]; static double swReadyAt; static int swOn;
 static void feat_switch(void) { if (F.n && keepUrl[0]) { snprintf(swOld, sizeof swOld, "%s", keepUrl); swOn = 1; swReadyAt = 0; } F.n = 0; F.idx = 0; F.s.pos = 0; F.s.vel = 0; F.touchAt = app_now(); }
 static float sw_k(void) { if (!swOn) return 1; if (!swReadyAt) return 0; float k = (float)((app_now() - swReadyAt) / 0.4); if (k >= 1) { swOn = 0; swOld[0] = 0; return 1; } return k * k * (3 - 2 * k); }
+static void home_meta_noop(cJSON *m, void *ud) { (void)m; (void)ud; }
+static void home_cast_line(const Item *it, const cJSON *hm, char *out, size_t cap) {
+  out[0] = 0; if (!it || !it->id[0] || live_type(it->type)) return;
+  if (!hm) {
+    static char askedId[SB_ID];
+    if (strcmp(askedId, it->id)) { snprintf(askedId, sizeof askedId, "%s", it->id); sb_meta(it->type, it->id, home_meta_noop, NULL); }
+    return;
+  }
+  int n = 0; size_t o = 0; const cJSON *e;
+  cJSON_ArrayForEach(e, js_arr(hm, "cast")) {
+    if (n >= 4) break;
+    if (!cJSON_IsString(e) || !e->valuestring[0]) continue;
+    o += (size_t)snprintf(out + o, cap - o, "%s%s", n ? ", " : "", e->valuestring);
+    n++;
+  }
+  if (!n) cJSON_ArrayForEach(e, js_arr(hm, "links")) {
+    if (n >= 4) break;
+    if (strcasecmp(js_str(e, "category", ""), "Cast")) continue;
+    const char *nm = js_str(e, "name", ""); if (!*nm) continue;
+    o += (size_t)snprintf(out + o, cap - o, "%s%s", n ? ", " : "", nm);
+    n++;
+  }
+}
 static float feat_draw(float y) {
   float hh = SB_W * 1.02f + INS_T, W = SB_W; int wide = SB_W > SB_H, tab = ph_tabw(); if (wide) hh = SB_H * 0.74f; if (tab) hh = SB_H * 0.62f; /* (a tablet sideways: a big picture at the top; going down it slides away slower and dims, the rows come up over it) */
   float bh = tab ? W * 9 / 16 : hh, boff = tab ? clampf(bh * 0.35f - hh / 2, 0, bh - hh) : 0, py = tab && y < 0 ? y * 0.5f : y, gone = tab ? clampf(-y / (hh * 0.8f), 0, 1) : 0; /* (the band: the picture whole, framed a third of the way down where faces are, never cut through the middle) */ /* (sideways: shorter, its words up out of the bar's way) */ /* (sideways: the screen's height, not its width) */
@@ -106,24 +129,22 @@ static float feat_draw(float y) {
     if (lt && asp > 0) { float w = lw, h = w / asp; if (h > lh) { h = lh; w = h * asp; } gfx_image(lt, wide ? cx : W / 2 - w / 2, ly + lh - h, w, h, 0, WHITE_A(255), 0, 0, 1, 1); }
     else if (!(logo && *logo) || img_failed(logo)) text_draw_wrapped(hi->name, cx, ly + lh - 108, wide ? tw0 : W - 2 * PAD, 2, F_H1, 800, TXT, -0.6f, al0, 54); /* (the name only when there is no logo) */
     { char g[200]; const char *kind = !strcmp(hi->type, "series") ? T("Series") : T("Film"); snprintf(g, sizeof g, "%s  \xc2\xb7  %s", T("Trending now"), kind); const cJSON *gg; int k = 0; cJSON_ArrayForEach(gg, js_arr(hm, "genres")) if (cJSON_IsString(gg) && k < 2) { size_t l = strlen(g); snprintf(g + l, sizeof g - l, "  \xc2\xb7  %s", gg->valuestring); k++; }
-      text_draw(g, cx, ly + lh + 14, tab ? F_SMALL + 3 : F_SMALL, 600, WHITE_A(205), 0.2f, tw0, al0); }
-    { const char *d = js_str(hm, "description", hi->description); if (d && *d) {
-      int fsz = tab ? F_BODY - 1 : F_SMALL + 1; float lh0 = tab ? 34.0f : 32.0f, padX = 18.0f, padY = 12.0f;
-      float maxTxW = tw0 - 2 * padX - (wide ? 12.0f : 0.0f);
-      int nl = text_wrap_count(d, maxTxW, 3, fsz, 500, 0); if (nl < 1) nl = 1; if (nl > 3) nl = 3;
-      float boxW = wide ? tw0 : fminf(tw0, nl == 1 ? fmaxf(tw0 * 0.56f, text_width(d, fsz, 500, 0) + padX * 2 + 8.0f) : tw0);
-      float boxH = nl * lh0 + padY * 2 - 2.0f;
-      float bx = wide ? cx : W / 2 - boxW / 2;
-      float by = tab ? (ly + lh + 14 + 34 + 10) : (ly + lh + 52);
-      if (by + boxH > y + hh - 46) by = y + hh - 46 - boxH;
-      gfx_shadow(bx, by + 6, boxW, boxH, 18, 22, BLACK_A(115));
-      gfx_rrect(bx, by, boxW, boxH, 18, RGBA(10, 10, 18, 174));
-      gfx_rrect_v(bx, by, boxW, boxH * 0.50f, 18, WHITE_A(16), WHITE_A(0));
-      gfx_ring(bx, by, boxW, boxH, 18, 1, WHITE_A(34));
-      if (wide) gfx_rrect(bx + 7, by + 11, 3.5f, boxH - 22, 2, col_alpha(ACC2, 0.78f));
-      float txX = wide ? bx + padX + 8.0f : bx + boxW / 2;
-      text_draw_wrapped(d, txX, by + padY, maxTxW, 3, fsz, 500, WHITE_A(242), 0, al0, lh0);
-    } } /* its story, under it inside a frosted container */
+      text_draw(g, cx, ly + lh + 12, tab ? F_SMALL + 3 : F_SMALL, 600, WHITE_A(212), 0.2f, tw0, al0); }
+    { float dy0 = tab ? (ly + lh + 12 + 34 + 6) : (ly + lh + 48);
+      char cast[180]; home_cast_line(hi, hm, cast, sizeof cast);
+      if (cast[0]) {
+        char cl[240]; snprintf(cl, sizeof cl, "%s: %s", T("Starring"), cast);
+        int csz = tab ? F_SMALL : F_TINY + 1;
+        text_draw(cl, cx, dy0, csz, 500, WHITE_A(196), 0, tw0, al0);
+        dy0 += text_line_height(csz) + 8.0f;
+      }
+      const char *d = js_str(hm, "description", hi->description);
+      if (d && *d) {
+        int fsz = tab ? F_BODY - 1 : F_SMALL; float lh0 = tab ? 34.0f : 31.0f;
+        int lim = cast[0] ? 2 : 3;
+        if (dy0 + lim * lh0 > y + hh - 46) lim = 2;
+        text_draw_wrapped(d, cx, dy0, tw0, lim, fsz, 400, WHITE_A(232), 0, al0, lh0);
+      } } /* starring cast + clean editorial synopsis over gradient scrim */
     if (i == F.idx) hit_act(0, y + INS_T + 60, W, hh - 120 - INS_T, feat_act, 0, i);
     gfx_offset_pop(); gfx_opacity_pop(); }
   gfx_clip_pop();
@@ -461,19 +482,47 @@ static void ex_draw(float a) {
     text_draw(T("No titles in this catalog"), SB_W * 0.5f, gridTop + gridH * 0.36f, F_BODY, 700, TXT, 0, cw, ALIGN_CENTER);
     button(SB_W * 0.5f - 130, gridTop + gridH * 0.36f + 64, 260, 72, NULL, T("Retry"), 1, ex_retry_act, 0, 0);
   } else {
-    float contentH = 0;
+    float contentH = 0, featH = 0;
+    /* Featured catalog highlight card at top of Explore with top 3-4 starring actors */
+    { const Item *fi = &EX.items.items[0];
+      const cJSON *fm = sb_meta_cached(fi->type, fi->id);
+      char fcast[180]; home_cast_line(fi, fm, fcast, sizeof fcast);
+      float fy = gridTop - EX.v.pos, fh = 186.0f;
+      if (fy + fh >= gridTop - 16 && fy <= gridTop + gridH + 16) {
+        float pk = press_k(PAD, fy, cw, fh);
+        gfx_rrect(PAD, fy, cw, fh, 22, WHITE_A(pk > 0 ? 22 : 12));
+        gfx_rrect_v(PAD, fy, cw, fh * 0.5f, 22, WHITE_A(12), WHITE_A(0));
+        gfx_ring(PAD, fy, cw, fh, 22, 1.0f, WHITE_A(28));
+        float pw = 104, ph = 156, px = PAD + 15, py = fy + 15;
+        char pu[512]; sb_poster_of(fi, pu, sizeof pu);
+        GLuint pt = pu[0] ? img_get_shaped(pu, (int)pw, (int)ph, 12, 0) : 0;
+        if (!pt || !ph_picture(pt, px, py, pw, ph, 12, WHITE_A(255))) ph_box(px, py, pw, ph, 12);
+        gfx_ring(px, py, pw, ph, 12, 1.0f, WHITE_A(36));
+        float tx = px + pw + 18, tw = cw - (tx - PAD) - 18, ty = py + 2;
+        text_draw(fi->name, tx, ty, F_BODY + 2, 700, TXT, -0.2f, tw, ALIGN_START); ty += text_line_height(F_BODY + 2) + 4;
+        if (fi->metaLine[0]) { text_draw(fi->metaLine, tx, ty, F_TINY + 1, 500, TXT2, 0, tw, ALIGN_START); ty += text_line_height(F_TINY + 1) + 6; }
+        if (fcast[0]) {
+          char cl[240]; snprintf(cl, sizeof cl, "%s: %s", T("Starring"), fcast);
+          text_draw_wrapped(cl, tx, ty, tw, 2, F_TINY + 1, 500, WHITE_A(212), 0, ALIGN_START, 26);
+        } else if (fi->description[0]) {
+          text_draw_wrapped(fi->description, tx, ty, tw, 2, F_TINY + 1, 400, TXT2, 0, ALIGN_START, 26);
+        }
+        hit_act(PAD, fy, cw, fh, ex_item_act, 0, 0);
+      }
+      featH = fh + 18.0f;
+    }
     if (EX.wide) {
       int cols = SB_W >= 1050 ? 3 : 2;
       float gap = 14, ww = (cw - gap * (cols - 1)) / (float)cols, wh = ww * 9.0f / 16.0f;
       for (int i = 0; i < EX.items.n; i++) {
-        float ix = PAD + (i % cols) * (ww + gap), iy = gridTop + (i / cols) * (wh + gap) - EX.v.pos;
+        float ix = PAD + (i % cols) * (ww + gap), iy = gridTop + featH + (i / cols) * (wh + gap) - EX.v.pos;
         if (iy + wh < gridTop - 10 || iy > gridTop + gridH + 10) continue;
         card_at(&EX.items.items[i], ix, iy, ww, wh, 1, 1, lift_key(&EX.items, i), ph_pressed(ix, iy, ww, wh));
         hit_act(ix, iy, ww, wh, ex_item_act, 0, i);
       }
-      contentH = ((EX.items.n + cols - 1) / cols) * (wh + gap);
+      contentH = featH + ((EX.items.n + cols - 1) / cols) * (wh + gap);
     } else {
-      contentH = poster_grid(&EX.items, gridTop - EX.v.pos, ex_item_act, 0, -1);
+      contentH = featH + poster_grid(&EX.items, gridTop + featH - EX.v.pos, ex_item_act, 0, -1);
     }
     if (EX.paging) { spinner(SB_W * 0.5f, gridTop + contentH - EX.v.pos + 36, 18); contentH += 76; }
     EX.v.max = contentH - gridH + 32; if (EX.v.max < 0) EX.v.max = 0;
