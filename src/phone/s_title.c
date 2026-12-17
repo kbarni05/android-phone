@@ -25,10 +25,11 @@
 #define CASTN 12 /* the people: TMDB's, in billing order (directors and writers of a film first), as on the TV */
 #include "screens/detail.h"
 #include "core/rating.h"
+#include "core/parental.h"
 
 typedef struct { const cJSON *v; char id[SB_VID], name[256], thumb[512], ov[700], date[32]; int ep, sn; } Ep;
 typedef struct { int sn, first, n; } Season;
-static struct { DetailParams p; Item it; cJSON *meta; int gotMeta, openStreams; unsigned gen; Ep *eps; int ne; Season seasons[64]; int ns, cur; int tab; ItemList sim; int simGot; Scroll v, sv, fv; char genres[200], facts[2][120]; char cast[CASTN][96]; char face[CASTN][512]; char faceId[CASTN][16]; char role[CASTN][96]; int tid[CASTN]; int ncast, faceGot, credOn, faceAsked; double castAt; Rating rate; int rateGot; int descOpen; int *watched; int fi; Timer1 in; } D;
+static struct { DetailParams p; Item it; cJSON *meta; int gotMeta, openStreams; unsigned gen, credGen; Ep *eps; int ne; Season seasons[64]; int ns, cur; int tab; ItemList sim; int simGot; Scroll v, sv, fv, pgv; char genres[200], facts[2][120]; char cast[CASTN][96]; char face[CASTN][512]; char faceId[CASTN][16]; char role[CASTN][96]; int tid[CASTN]; int ncast, faceGot, credOn, faceAsked; double castAt; Rating rate; int rateGot; ParGuide pg; int pgGot; int descOpen; int *watched; int fi; Timer1 in; } D;
 
 static int cmp_ep(const void *a, const void *b) { const Ep *x = a, *y = b; if ((x->sn == 0) != (y->sn == 0)) return x->sn == 0 ? 1 : -1; if (x->sn != y->sn) return x->sn - y->sn; return x->ep - y->ep; }
 static int is_series(void) { return D.ne > 0; }
@@ -57,13 +58,14 @@ static void on_face(int i, const char *id, const char *img, void *ud) { (void)ud
 /* the people as the TV gets them: TMDB's credits first (every photo, the part each plays, a film's director and
    writers), waited for 2 s at most; with none, the details' names looked up one by one (photos found by name) */
 static void cast_tick(void) {
-  if (!D.gotMeta || D.credOn) return;
+  if (!D.gotMeta) return;
+  if (D.credOn && D.credGen == credits_gen()) return;
   const Credit *c = NULL; int n = credits_get(D.it.type, D.it.id, &c);
   if (n > 0) { faces_cancel(); int k = 0, rich = 0;
     for (int i = 0; i < n && k < CASTN; i++) { int dup = 0; for (int j = 0; j < k && !dup; j++) dup = !strcmp(D.cast[j], c[i].name); if (dup) continue;
       snprintf(D.cast[k], sizeof D.cast[k], "%s", c[i].name); snprintf(D.face[k], sizeof D.face[k], "%s", c[i].img); D.faceId[k][0] = 0; D.tid[k] = c[i].tid; if (c[i].tid > 0 || c[i].img[0]) rich = 1;
       snprintf(D.role[k], sizeof D.role[k], "%s", c[i].kind == CRED_DIRECTOR ? T("Director") : c[i].kind == CRED_WRITER ? T("Writer") : c[i].role); k++; }
-    D.ncast = k; D.faceGot = k; D.credOn = 1;
+    D.ncast = k; D.faceGot = k; D.credOn = 1; D.credGen = credits_gen();
     if (!rich && !D.faceAsked) { D.faceAsked = 1; const char *names[CASTN]; for (int i = 0; i < D.ncast; i++) names[i] = D.cast[i]; if (D.ncast) faces_find(names, D.ncast, D.it.name, on_face, NULL); } /* (Cinemeta's names: their photos and IMDb ids found by name) */
     return; }
   if (n < 0 && app_now() - D.castAt < 2.0) return; /* (on its way: the row waits for it) */
@@ -74,6 +76,7 @@ static void on_person_id(const char *imdb, void *ud) { /* a TMDB person: their I
   if (!imdb || !*imdb) { toast(T("No films found for this person"), 2600, NULL); return; } snprintf(D.faceId[i], sizeof D.faceId[i], "%s", imdb);
   DetailParams p; memset(&p, 0, sizeof p); snprintf(p.it.type, sizeof p.it.type, "person"); snprintf(p.it.id, sizeof p.it.id, "%s", imdb); snprintf(p.it.name, sizeof p.it.name, "%s", D.cast[i]); snprintf(p.it.poster, sizeof p.it.poster, "%s", D.face[i]); app_go(SCR_SIM, &p, 0); }
 static void on_rating(const Rating *r, void *ud) { if ((unsigned)(uintptr_t)ud != D.gen) return; if (r) D.rate = *r; D.rateGot = 1; }
+static void on_parental(const ParGuide *g, void *ud) { if ((unsigned)(uintptr_t)ud != D.gen || !g) return; D.pg = *g; D.pgGot = 1; }
 /* the facts under the genres, as on the TV: the awards in gold (their first phrase), then where it comes from */
 static int num_after(const char *s, const char *pre, const char *post) { /* "won 3 oscars" -> 3 */
   size_t pl = strlen(pre); for (const char *q = s; *q; q++) { if (strncasecmp(q, pre, pl)) continue; const char *r = q + pl; while (*r == ' ') r++; if (*r < '0' || *r > '9') continue; int n = atoi(r); while (*r >= '0' && *r <= '9') r++; while (*r == ' ') r++; if (!strncasecmp(r, post, strlen(post))) return n; }
@@ -92,7 +95,7 @@ static void on_meta(cJSON *m, void *ud) { if ((unsigned)(uintptr_t)ud != D.gen) 
   D.genres[0] = 0; const cJSON *g; int k = 0; cJSON_ArrayForEach(g, js_arr(m, "genres")) if (cJSON_IsString(g) && k < 3) { size_t l = strlen(D.genres); snprintf(D.genres + l, sizeof D.genres - l, "%s%s", k ? "  \xc2\xb7  " : "", g->valuestring); k++; }
   facts_build(m);
   D.ncast = 0; const cJSON *c; cJSON_ArrayForEach(c, js_arr(m, "cast")) if (cJSON_IsString(c) && D.ncast < 9) snprintf(D.cast[D.ncast++], 96, "%s", c->valuestring);
-  { memset(D.face, 0, sizeof D.face); memset(D.faceId, 0, sizeof D.faceId); memset(D.role, 0, sizeof D.role); memset(D.tid, 0, sizeof D.tid); memset(&D.rate, 0, sizeof D.rate); D.rateGot = 0; rating_get(D.it.type, D.it.id, on_rating, (void *)(uintptr_t)D.gen); D.faceGot = 0; D.credOn = 0; D.faceAsked = 0; D.castAt = app_now(); cast_tick(); }
+  { memset(D.face, 0, sizeof D.face); memset(D.faceId, 0, sizeof D.faceId); memset(D.role, 0, sizeof D.role); memset(D.tid, 0, sizeof D.tid); memset(&D.rate, 0, sizeof D.rate); D.rateGot = 0; memset(&D.pg, 0, sizeof D.pg); D.pgGot = 0; memset(&D.pgv, 0, sizeof D.pgv); D.credGen = 0; rating_get(D.it.type, D.it.id, on_rating, (void *)(uintptr_t)D.gen); if (!strncmp(D.it.id, "tt", 2)) parental_get(D.it.id, on_parental, (void *)(uintptr_t)D.gen); D.faceGot = 0; D.credOn = 0; D.faceAsked = 0; D.castAt = app_now(); cast_tick(); }
   build_eps(); accent_scope(D.it.id, D.it.poster, D.it.logo);
   if (D.openStreams) { D.openStreams = 0; extern void title_play(int a, int b); title_play(0, 0); }
 }
@@ -332,8 +335,60 @@ static void draw(void) { ph_fly_ready(&D.it);
     else if (!wait) text_draw_wrapped(D.it.name, PAD, y + lh - 2 * 54, SB_W - 2 * PAD, 2, F_H1, 800, TXT, -0.6f, ALIGN_START, 54);
     gfx_opacity_pop(); y += lh + 16;
     tween_to(&ma, D.it.metaLine[0] || D.genres[0] ? 1 : 0, 0.35f, EASE_CSS_EASE); tween_tick(&ma, phDt); gfx_opacity_push(ma.v);
-    if (D.it.metaLine[0]) meta_line_draw(&D.it, PAD, y, F_SMALL + 1, WHITE_A(215)); y += 36;
-    if (D.genres[0]) text_draw(D.genres, PAD, y, F_SMALL, 500, WHITE_A(140), 0, SB_W - 2 * PAD, ALIGN_START); y += 36;
+    { float mx = PAD;
+      char ageTag[24] = "";
+      if (D.rateGot && D.rate.rating[0]) snprintf(ageTag, sizeof ageTag, "%s", D.rate.rating);
+      else if (D.pgGot && D.pg.age > 0) snprintf(ageTag, sizeof ageTag, "%d+", D.pg.age);
+      if (ageTag[0]) {
+        float aw = text_width(ageTag, F_TINY, 700, 0.4f) + 20, ah = 30;
+        gfx_rrect(mx, y + 1, aw, ah, 7, WHITE_A(24));
+        gfx_ring(mx, y + 1, aw, ah, 7, 1.1f, WHITE_A(80));
+        text_draw(ageTag, mx + aw / 2, y + 1 + (ah - text_line_height(F_TINY)) / 2.0f, F_TINY, 700, WHITE_A(245), 0.4f, 0, ALIGN_CENTER);
+        mx += aw + 12;
+      }
+      if (D.it.metaLine[0]) meta_line_draw(&D.it, mx, y, F_SMALL + 1, WHITE_A(222));
+    } y += 38;
+    if (D.genres[0]) text_draw(D.genres, PAD, y, F_SMALL, 500, WHITE_A(165), 0, SB_W - 2 * PAD, ALIGN_START); y += 36;
+    /* Pre-play Parents Guide / Profanity Advisory pill strip (Profanity prioritized first) */
+    if (D.pgGot && D.pg.n > 0) {
+      int ord[5], no = 0, anyAdv = 0, profIdx = -1;
+      for (int i = 0; i < D.pg.n; i++) {
+        if (D.pg.c[i].cat == PG_PROFANITY) profIdx = i;
+        if (D.pg.c[i].lvl >= PG_MILD) anyAdv = 1;
+      }
+      if (profIdx >= 0 && (D.pg.c[profIdx].lvl >= PG_MILD || anyAdv)) ord[no++] = profIdx;
+      for (int lv = PG_SEVERE; lv >= PG_MILD; lv--)
+        for (int i = 0; i < D.pg.n && no < 5; i++)
+          if (i != profIdx && D.pg.c[i].lvl == lv) ord[no++] = i;
+      float ph = 38, ax = PAD - D.pgv.pos, ax0 = ax;
+      ph_drag(0, y - 2, SB_W, ph + 8, &D.pgv, 0); scroll_tick(&D.pgv);
+      gfx_clip_push(0, y - 2, SB_W, ph + 8);
+      if (!anyAdv) {
+        const char *txt = T("No content advisories");
+        float cw = text_width(txt, F_TINY, 600, 0) + 34; uint32_t dot = RGB(74, 212, 152);
+        gfx_rrect(ax, y, cw, ph, ph / 2, RGBA(14, 28, 22, 165));
+        gfx_ring(ax, y, cw, ph, ph / 2, 1.0f, col_alpha(dot, 0.48f));
+        gfx_circle(ax + 15, y + ph / 2, 4.5f, dot);
+        text_draw(txt, ax + 26, y + (ph - text_line_height(F_TINY)) / 2.0f, F_TINY, 600, WHITE_A(225), 0, 0, ALIGN_LEFT);
+        ax += cw + 10;
+      } else {
+        for (int k = 0; k < no; k++) {
+          const ParCat *pc = &D.pg.c[ord[k]];
+          char txt[96]; snprintf(txt, sizeof txt, "%s \xc2\xb7 %s", T(parental_cat_name(pc->cat)), T(parental_level_name(pc->lvl)));
+          float cw = text_width(txt, F_TINY, 600, 0) + 34;
+          uint32_t dot = pc->lvl == PG_SEVERE ? RGB(240, 86, 98) : pc->lvl == PG_MODERATE ? RGB(246, 184, 58) : pc->lvl == PG_MILD ? RGB(104, 206, 166) : RGB(84, 202, 146);
+          uint32_t fill = pc->lvl == PG_SEVERE ? RGBA(42, 14, 18, 172) : pc->lvl == PG_MODERATE ? RGBA(38, 26, 12, 170) : RGBA(16, 24, 26, 162);
+          gfx_rrect(ax, y, cw, ph, ph / 2, fill);
+          gfx_ring(ax, y, cw, ph, ph / 2, 1.0f, col_alpha(dot, 0.52f));
+          gfx_circle(ax + 15, y + ph / 2, 4.5f, dot);
+          text_draw(txt, ax + 26, y + (ph - text_line_height(F_TINY)) / 2.0f, F_TINY, 600, WHITE_A(238), 0, 0, ALIGN_LEFT);
+          ax += cw + 10;
+        }
+      }
+      gfx_clip_pop();
+      D.pgv.max = (ax - ax0) - 10 - (SB_W - 2 * PAD); if (D.pgv.max < 0) D.pgv.max = 0;
+      y += ph + 12;
+    }
     { static Tween fh; static unsigned fg2; int has = D.facts[0][0] || D.facts[1][0]; if (fg2 != D.gen) { fg2 = D.gen; tween_set(&fh, 40); } /* the line's room kept from the start; none after all: it closes softly */
       if (D.gotMeta) tween_to(&fh, has ? 40 : 0, 0.3f, EASE_WEB); tween_tick(&fh, phDt); if (!has) y += fh.v; }
     if (D.facts[0][0] || D.facts[1][0]) { float fx = PAD, is = F_SMALL + 4; /* the awards in gold, the country */
@@ -402,36 +457,31 @@ static void draw(void) { ph_fly_ready(&D.it);
   { static Tween da; static unsigned g; if (g != D.gen) { g = D.gen; tween_set(&da, 0); } tween_to(&da, D.it.description[0] ? 1 : 0, 0.4f, EASE_CSS_EASE); tween_tick(&da, phDt);
     float dw = wide ? SB_W * 0.48f : SB_W - 2 * PAD; int nb = wide ? (ph_tabw() ? 3 : 2) : 4;
     if (D.it.description[0]) {
-      float padX = 22.0f, padY = 16.0f, lh0 = 35.0f, txW = dw - padX * 2 - 10.0f;
-      int full = text_wrap_count(D.it.description, txW, 40, F_BODY, 500, 0); if (full < 1) full = 1;
+      float lh0 = 36.0f, txW = dw;
+      int full = text_wrap_count(D.it.description, txW, 40, F_BODY, 400, 0); if (full < 1) full = 1;
       int hasMore = full > nb; int lim = D.descOpen ? 40 : nb;
       int shown = D.descOpen ? full : (full < nb ? full : nb);
       float footH = hasMore ? 34.0f : 0.0f;
-      float bh = padY * 2 + shown * lh0 + footH;
-      float pk = hasMore ? press_k(PAD, y, dw, bh) : 0;
+      float bh = shown * lh0 + footH;
       gfx_opacity_push(da.v);
-      gfx_shadow(PAD, y + 6, dw, bh, 22, 24, BLACK_A(115));
-      gfx_rrect(PAD, y, dw, bh, 22, RGBA(10, 10, 18, pk > 0 ? 196 : 178));
-      gfx_rrect_v(PAD, y, dw, bh * 0.46f, 22, WHITE_A(16), WHITE_A(0));
-      gfx_ring(PAD, y, dw, bh, 22, 1, WHITE_A(pk > 0 ? 64 : 36));
-      gfx_rrect(PAD + 8, y + 14, 4, bh - 28, 2, col_alpha(ACC2, 0.80f));
-      text_draw_wrapped(D.it.description, PAD + padX + 8.0f, y + padY, txW, lim, F_BODY, 500, WHITE_A(244), 0, ALIGN_START, lh0);
+      text_draw_wrapped(D.it.description, PAD, y, txW, lim, F_BODY, 400, WHITE_A(234), 0, ALIGN_START, lh0);
       if (hasMore) {
         const char *ml = D.descOpen ? T("Less") : T("Read more");
-        text_draw(ml, PAD + padX + 8.0f, y + bh - padY - 24.0f, F_TINY + 1, 700, ACC2 | 0xff000000u, 0.2f, txW, ALIGN_START);
-        hit_act(PAD, y, dw, bh, desc_act, 0, 0);
+        text_draw(ml, PAD, y + shown * lh0 + 6.0f, F_TINY + 1, 700, ACC2 | 0xff000000u, 0.2f, txW, ALIGN_START);
+        hit_act(PAD, y, dw, bh + 8, desc_act, 0, 0);
       }
       gfx_opacity_pop();
       y += bh + 22.0f;
     } else if (!D.gotMeta) {
-      y += nb * 35.0f + 50.0f;
-    } } /* (frosted story card; reserves room while details arrive) */
+      y += nb * 36.0f + 22.0f;
+    } } /* (clean editorial synopsis; reserves room while details arrive) */
   if (!D.gotMeta) { for (int i = 0; i < 4; i++) ph_circle(PAD + i * 136 + 60, y + 60, 60); y += 170 + 20; } /* (their room while the details come) */
-  else if (D.ncast) { /* the people: faces that slide sideways */
-    int roles = 0; for (int i = 0; i < D.ncast; i++) if (D.role[i][0]) roles = 1; float fw = 120, fh = roles ? 198 : 170, gap = 16; D.fv.max = D.ncast * (fw + gap) - gap + 2 * PAD - SB_W; scroll_tick(&D.fv); ph_drag(0, y, SB_W, fh, &D.fv, 0);
+  else if (D.ncast) { /* the people: faces that slide sideways with character roles */
+    int roles = 0; for (int i = 0; i < D.ncast; i++) if (D.role[i][0]) roles = 1; float fw = 120, fh = roles ? 204 : 172, gap = 16; D.fv.max = D.ncast * (fw + gap) - gap + 2 * PAD - SB_W; scroll_tick(&D.fv); ph_drag(0, y, SB_W, fh, &D.fv, 0);
     for (int i = 0; i < D.ncast; i++) { float x = PAD + i * (fw + gap) - D.fv.pos; if (x > SB_W || x + fw < 0) continue;
       GLuint ft = D.face[i][0] ? img_get_shaped(D.face[i], (int)fw, (int)fw, fw / 2, 2) : 0; if (!ft || !ph_picture(ft, x, y, fw, fw, fw / 2, WHITE_A(255))) { if (D.face[i][0] || D.faceGot < D.ncast) ph_circle(x + fw / 2, y + fw / 2, fw / 2); else { gfx_circle(x + fw / 2, y + fw / 2, fw / 2, SURF2); icon_draw("ph_user", x + fw / 2 - 26, y + fw / 2 - 26, 52, WHITE_A(90)); } }
-      { int nl = text_draw_wrapped(D.cast[i], x + fw / 2, y + fw + 10, fw + 10, 2, F_TINY, 600, WHITE_A(200), 0, ALIGN_CENTER, 22); if (D.role[i][0]) text_draw(D.role[i], x + fw / 2, y + fw + 12 + (nl > 1 ? 2 : 1) * 22, F_TINY - 2, 500, TXT3, 0, fw + 10, ALIGN_CENTER); } /* the part they play, faint, one line */
+      gfx_ring(x, y, fw, fw, fw / 2, 1.2f, WHITE_A(42));
+      { int nl = text_draw_wrapped(D.cast[i], x + fw / 2, y + fw + 10, fw + 10, 2, F_TINY, 600, WHITE_A(232), 0, ALIGN_CENTER, 23); if (D.role[i][0]) text_draw(D.role[i], x + fw / 2, y + fw + 13 + (nl > 1 ? 2 : 1) * 23, F_TINY - 2, 400, WHITE_A(175), 0, fw + 10, ALIGN_CENTER); } /* character played, crisp & readable */
       { float pk = press_k(x, y, fw, fh); if (pk > 0) gfx_circle(x + fw / 2, y + fw / 2, fw / 2, WHITE_A((int)(40 * pk))); } hit_act(x, y, fw, fh, face_act, i, 0); }
     y += fh + 20; }
   if (is_series()) {
@@ -548,6 +598,7 @@ static void on_trailer(const Trailer *t, const char *err, void *ud) {
   if (t->alt[0]) player_fallback(t->alt);
   player_trailer_fallbacks(t->down);
   player_trailer_subs(t->subs, t->nsubs);
+  player_trailer_localized(!strcmp(t->source, "ytloc"));
   app_play(&s, "other", TR.id, TR.id, 0);
 }
 static void trailer_go(const cJSON *m) { TR.tok = trailer_find_meta(m, TR.id, 0, on_trailer, NULL); }
