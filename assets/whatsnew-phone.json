@@ -1,15 +1,15 @@
 {
-  "version": "1.2.58",
+  "version": "1.2.59",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Stream Error Auto-Reconnect (Big Fix)",
-      "text": "When a stream drops mid-playback (network hiccup, lost peers, decoder error), the player now shows Reconnecting… and automatically reloads the same stream at the exact same position (up to 2 tries, 1.2 s apart) instead of stopping on the error screen. Fallback URLs resume at the same position too, and the retry budget resets after 45 s of stable playback."
+      "title": "Local-Network Streams Fixed (Big Fix)",
+      "text": "Home-network addons, NAS/media servers and cast/torrent-server streams now work: .local and single-label LAN hostnames resolve via mDNS/LLMNR/hosts, self-signed HTTPS on private LAN addresses is accepted, addon links given as localhost or relative paths are joined to the addon's LAN address, and LAN streams stay on the app relay."
     },
     {
       "icon": "ph_spark",
-      "title": "Seek Preview Size & QoL",
-      "text": "Playback settings gained a Seek preview size option (75% / 100% / 125% / 150%) that scales the scrubbing preview strip and pointer preview. The option is also in the TV Player Studio, syncs across devices and copies into new profiles."
+      "title": "Reconnect & Relay QoL",
+      "text": "LAN streams get 3 reconnect attempts with growing pauses (1.2 s / 1.8 s / 2.4 s), remote torrent-server streams report real HTTP errors, and relay file names with spaces or accents are percent-encoded."
     },
     "And much more."
   ],

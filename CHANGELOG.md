@@ -1,5 +1,14 @@
 # Changelog (recent releases)
 
+## v1.2.59
+- **Local-network streams fixed (big fix):** home-network addons, media servers and phone/torrent-server streams now work from the phone and the TV:
+  - LAN hostnames (`.local`, `.lan`, single-label names) are resolved with mDNS/LLMNR and the device's hosts file inside the app's HTTP layer; `.ts.net` still uses Tailscale's resolver.
+  - Home-network hosts (private IP ranges, loopback, link-local, local names) accept self-signed HTTPS certificates (e.g. a NAS or Jellyfin/Plex on the LAN); internet hosts keep full verification.
+  - Addon stream and subtitle links given as local paths or as `127.0.0.1:port` are joined to the addon's own LAN address, so a PC's Local Files addon plays on the phone/TV.
+  - Home-network streams stay on the app's relay and remote torrent-server streams use it too.
+
+- **Stream reliability & QoL:** LAN streams get 3 reconnect attempts with growing pauses (1.2 s, 1.8 s, 2.4 s) before showing an error; remote torrent-server streams report real HTTP errors instead of "Not enough peers yet"; relay file names with spaces or accents are percent-encoded for the player.
+
 ## v1.2.58
 - **Big fix – stream error auto-reconnect:** a mid-playback error now shows "Reconnecting…" and reloads the same stream at the same position up to 2 times (1.2 s apart) instead of failing immediately; fallback URLs resume at the same position; retries reset after 45 s of stable playback and the status clears when playback resumes.
 - **Seek preview size:** new 75% / 100% / 125% / 150% option in Settings → Playback, scaling the scrub preview strip and pointer preview. Also in the TV Player Studio, synced and copied into new profiles.
