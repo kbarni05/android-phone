@@ -921,12 +921,14 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       static const Opt WPO[] = { { "80", "80%" }, { "85", "85%" }, { "90", "90%" }, { "95", "95%" } };
       static const Opt NCO[] = { { "3", "3 s" }, { "5", "5 s" }, { "10", "10 s" }, { "15", "15 s" }, { "0", "Manual only" } };
       static const Opt BLO[] = { { "0", "Off" }, { "2", "2 episodes" }, { "3", "3 episodes" }, { "5", "5 episodes" } };
+      static const Opt TRQ[] = { { "auto", "Auto" }, { "1080p", "1080p" }, { "720p", "720p" }, { "480p", "480p" } };
       /* Section 1: Streams & quality */
       y += head(y, T("Streams & quality"));
       double mb = best_net_mbps(); char cs[120] = ""; if (mb > 0) { char n[16]; snprintf(n, sizeof n, "%.0f", mb); snprintf(cs, sizeof cs, "%s", T1("Your connection: {n} Mbps. Play now starts the best stream", "n", n)); }
-      grp(y, 2);
+      grp(y, 3);
       sw_row(y, T("Play the best stream automatically"), cs[0] ? cs : T("Chosen by itself when a film starts"), "autoBest", 1); y += RH;
-      ch_row(y, T("Preferred stream language"), NULL, "streamLangBoost", SLBO, N(SLBO), "auto"); y = grp_end();
+      ch_row(y, T("Preferred stream language"), NULL, "streamLangBoost", SLBO, N(SLBO), "auto"); y += RH;
+      ch_row(y, T("Trailer quality"), NULL, "trailerQuality", TRQ, N(TRQ), "auto"); y = grp_end();
       y = soft_hint(y, !store_bool("autoBest", 1), T("The app picks the best stream for you, using your languages and your connection."), 0);
       /* Section 2: Navigation & video */
       y += head(y, T("Navigation & video"));

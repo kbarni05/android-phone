@@ -197,14 +197,322 @@ static void hero_act(int a, int b2) { (void)b2; Board *b = me(); const Item *it 
   else if (a == 2) { lib_toggle(it); toast(lib_has(it->id) ? T("Added to Library") : T("Removed from Library"), 1600, NULL); app_refresh_boards(); }
   else { b->fr = -3; b->fi = 0; app_open_item(it); } }
 static void filter_act(int a, int b2) { (void)b2; Board *b = me(); int nf = b->filter == a ? 0 : a; b->swDir = nf > b->filter ? 1 : -1; b->filter = nf; timer_start(&b->sw, 0.34f); } /* the rows slide in from the chip's side */
-static void cat_pick(int i) { Board *b = me(); if (i >= 0 && i < b->n) { scroll_to(&b->v, b->lastY[i + 2]); } /* (it glides there; the end of the page is as far as it goes) */ }
-static void cats_act(int a, int b2);
+/* ---- Liquid Glass Catalog Explorer Sheet (Categories / See all): Type pills + Catalog/Addon switcher + Genre/Extra chips + paginated grid ---- */
+#define EX_CAT_MAX 128
+#define EX_ADD_MAX 32
+static struct {
+  int open, pickCat, loading, more, paging, skipAt, wide;
+  unsigned gen;
+  char types[16][16]; int nTypes, typeIdx;
+  CatalogDef cats[EX_CAT_MAX]; char catAdd[EX_CAT_MAX][64]; int nCats, catIdx;
+  char addNames[EX_ADD_MAX][64]; int addCnt[EX_ADD_MAX], nAdd, addIdx;
+  char exNames[2][32]; int exReq[2], nEx;
+  char exOpts[2][128][64]; int nExOpts[2], exIdx[2]; /* -1 = All (when not required) */
+  ItemList items;
+  Scroll v, sType, sAdd, sEx0, sEx1, sCatList;
+} EX;
+static const char *ex_type_label(const char *t) {
+  if (!strcmp(t, "movie")) return T("Movies");
+  if (!strcmp(t, "series")) return T("Series");
+  if (!strcmp(t, "anime")) return T("Anime");
+  return t;
+}
+static void ex_load_grid(void);
+static void ex_on_page(ItemList *l, int more, void *ud) {
+  if ((unsigned)(uintptr_t)ud != EX.gen) { itemlist_free(l); return; }
+  EX.paging = 0;
+  if (!l) { EX.more = 0; return; }
+  int got = l->n, add = 0;
+  taste_hide_list(l);
+  Item *g = realloc(EX.items.items, (size_t)(EX.items.n + l->n + 1) * sizeof(Item));
+  if (g) {
+    EX.items.items = g;
+    for (int i = 0; i < l->n; i++) {
+      int dup = 0; for (int k = 0; k < EX.items.n && !dup; k++) dup = !strcmp(EX.items.items[k].id, l->items[i].id);
+      if (!dup && l->items[i].id[0]) { EX.items.items[EX.items.n++] = l->items[i]; add++; }
+    }
+  }
+  EX.skipAt += got;
+  if (!got || !add || !more || EX.items.n >= 240) EX.more = 0;
+  itemlist_free(l);
+}
+static void ex_on_grid(ItemList *l, int cached, void *ud) {
+  (void)cached;
+  if ((unsigned)(uintptr_t)ud != EX.gen) { itemlist_free(l); return; }
+  EX.loading = 0;
+  itemlist_clear(&EX.items);
+  if (!l) { EX.more = 0; return; }
+  taste_hide_list(l);
+  EX.items = *l; free(l);
+  EX.skipAt = EX.items.total > EX.items.n ? EX.items.total : EX.items.n;
+  EX.more = (EX.catIdx >= 0 && EX.catIdx < EX.nCats && EX.cats[EX.catIdx].skip && EX.items.n > 0);
+  int ln = 0; for (int i = 0; i < EX.items.n; i++) if (EX.items.items[i].shape == 1) ln++;
+  if (EX.items.n > 0 && ln * 2 > EX.items.n) EX.wide = 1;
+}
+static void ex_sync_extras(void) {
+  EX.nEx = 0; EX.exIdx[0] = EX.exIdx[1] = -1;
+  memset(&EX.sEx0, 0, sizeof EX.sEx0); memset(&EX.sEx1, 0, sizeof EX.sEx1);
+  if (EX.catIdx < 0 || EX.catIdx >= EX.nCats) return;
+  EX.nEx = sb_disc_cat_extras(&EX.cats[EX.catIdx], EX.exNames, EX.exReq, 2);
+  for (int e = 0; e < EX.nEx; e++) {
+    EX.nExOpts[e] = sb_disc_cat_extra_opts(&EX.cats[EX.catIdx], EX.exNames[e], EX.exOpts[e], 128, &EX.exReq[e]);
+    EX.exIdx[e] = (EX.exReq[e] && EX.nExOpts[e] > 0) ? 0 : -1;
+  }
+}
+static void ex_rebuild_addons(void) {
+  EX.nAdd = 0; EX.addIdx = 0;
+  snprintf(EX.addNames[0], sizeof EX.addNames[0], "%s", T("All addons")); EX.addCnt[0] = EX.nCats; EX.nAdd = 1;
+  for (int i = 0; i < EX.nCats; i++) {
+    if (!EX.catAdd[i][0]) continue;
+    int f = -1; for (int j = 1; j < EX.nAdd; j++) if (!strcmp(EX.addNames[j], EX.catAdd[i])) { f = j; break; }
+    if (f >= 0) EX.addCnt[f]++;
+    else if (EX.nAdd < EX_ADD_MAX) { snprintf(EX.addNames[EX.nAdd], sizeof EX.addNames[0], "%s", EX.catAdd[i]); EX.addCnt[EX.nAdd] = 1; EX.nAdd++; }
+  }
+}
+static void ex_save_pref(void) {
+  if (EX.typeIdx >= 0 && EX.typeIdx < EX.nTypes) store_set("discType", EX.types[EX.typeIdx]);
+  if (EX.catIdx >= 0 && EX.catIdx < EX.nCats) {
+    char ck[192]; snprintf(ck, sizeof ck, "%s|%s", EX.cats[EX.catIdx].title, EX.catAdd[EX.catIdx]);
+    store_set("discCatKey", ck);
+  }
+  const char *e0 = (EX.nEx > 0 && EX.exIdx[0] >= 0 && EX.exIdx[0] < EX.nExOpts[0]) ? EX.exOpts[0][EX.exIdx[0]] : "";
+  store_set("discEx0", e0);
+}
+static void ex_load_grid(void) {
+  EX.gen++; itemlist_clear(&EX.items); memset(&EX.v, 0, sizeof EX.v);
+  EX.loading = 1; EX.more = 0; EX.paging = 0; EX.skipAt = 0; EX.wide = 0;
+  if (EX.catIdx < 0 || EX.catIdx >= EX.nCats) { EX.loading = 0; return; }
+  CatalogDef d = EX.cats[EX.catIdx];
+  const char *nms[2], *vls[2]; int cnt = 0;
+  for (int e = 0; e < EX.nEx && e < 2; e++) {
+    if (EX.exIdx[e] >= 0 && EX.exIdx[e] < EX.nExOpts[e]) { nms[cnt] = EX.exNames[e]; vls[cnt] = EX.exOpts[e][EX.exIdx[e]]; cnt++; }
+  }
+  sb_disc_with_extras(&d, nms, vls, cnt);
+  EX.wide = sb_disc_cat_shape(&d) == 1;
+  ex_save_pref();
+  sb_catalog_url(d.url, d.type, 100, ex_on_grid, (void *)(uintptr_t)EX.gen);
+}
+static void ex_select_type(int ti, int restoreCat) {
+  if (ti < 0 || ti >= EX.nTypes) ti = 0;
+  EX.typeIdx = ti;
+  EX.nCats = sb_disc_cats(EX.types[ti], EX.cats, EX.catAdd, EX_CAT_MAX);
+  EX.catIdx = 0;
+  if (restoreCat) {
+    const char *ck = store_get("discCatKey", "");
+    if (ck[0]) for (int i = 0; i < EX.nCats; i++) {
+      char buf[192]; snprintf(buf, sizeof buf, "%s|%s", EX.cats[i].title, EX.catAdd[i]);
+      if (!strcmp(buf, ck)) { EX.catIdx = i; break; }
+    }
+  }
+  ex_rebuild_addons();
+  ex_sync_extras();
+  if (restoreCat && EX.nEx > 0) {
+    const char *e0 = store_get("discEx0", "");
+    if (e0[0]) for (int i = 0; i < EX.nExOpts[0]; i++) if (!strcasecmp(EX.exOpts[0][i], e0)) { EX.exIdx[0] = i; break; }
+  }
+  ex_load_grid();
+}
+static void ex_type_act(int i, int b2) { (void)b2; if (i == EX.typeIdx) return; pplat_haptic_k(HK_TICK, 0.5f); EX.pickCat = 0; ex_select_type(i, 0); }
+static void ex_cat_toggle(int a, int b2) { (void)a; (void)b2; pplat_haptic_k(HK_TICK, 0.5f); EX.pickCat = !EX.pickCat; memset(&EX.sCatList, 0, sizeof EX.sCatList); }
+static void ex_add_act(int i, int b2) { (void)b2; if (i >= 0 && i < EX.nAdd) { pplat_haptic_k(HK_TICK, 0.4f); EX.addIdx = i; memset(&EX.sCatList, 0, sizeof EX.sCatList); } }
+static void ex_cat_pick(int i, int b2) { (void)b2; if (i < 0 || i >= EX.nCats) return; pplat_haptic_k(HK_PICK, 0.6f); EX.catIdx = i; EX.pickCat = 0; ex_sync_extras(); ex_load_grid(); }
+static void ex_extra_act(int slot, int idx) {
+  if (slot < 0 || slot >= EX.nEx) return;
+  if (EX.exIdx[slot] == idx) return;
+  pplat_haptic_k(HK_TICK, 0.45f);
+  EX.exIdx[slot] = idx;
+  ex_load_grid();
+}
+static void ex_retry_act(int a, int b2) { (void)a; (void)b2; pplat_haptic_k(HK_TICK, 0.5f); ex_load_grid(); }
+static void ex_item_act(int tag, int i) {
+  (void)tag; if (i < 0 || i >= EX.items.n) return;
+  Item it = EX.items.items[i];
+  ph_sheet_close();
+  app_open_item(&it);
+}
+static void ex_close_act(int a, int b2) { (void)a; (void)b2; if (EX.pickCat) { EX.pickCat = 0; return; } ph_sheet_close(); }
+static void ex_draw(float a) {
+  float h = SB_H * 0.90f, y0 = sheet_panel(h, a), cw = SB_W - 2 * PAD;
+  float y = y0 + 38;
+  /* Header: Title + Catalog switcher pill or Back */
+  const char *hdr = EX.pickCat ? T("Catalog") : T("Explore");
+  text_draw(hdr, SB_W / 2, y, F_H2, 800, TXT, -0.3f, cw - 180, ALIGN_CENTER);
+  if (EX.pickCat) {
+    float bw = text_width(T("Back"), F_SMALL, 700, 0) + 34;
+    gfx_rrect(PAD, y - 4, bw, 50, 25, WHITE_A(16)); gfx_ring(PAD, y - 4, bw, 50, 25, 1, WHITE_A(34));
+    text_draw(T("Back"), PAD + bw * 0.5f, y + 21 - text_line_height(F_SMALL) * 0.5f, F_SMALL, 700, TXT, 0, 0, ALIGN_CENTER);
+    hit_act(PAD, y - 4, bw, 50, ex_close_act, 0, 0);
+  } else if (EX.items.n > 0) {
+    char nb[32]; snprintf(nb, sizeof nb, "%d", EX.items.n);
+    text_draw(nb, SB_W - PAD, y + 6, F_SMALL, 700, TXT3, 0, 0, ALIGN_END);
+  }
+  y += 66;
+  /* Row 1: Type chips (All installed manifest types: Movies, Series, Anime, etc.) */
+  if (EX.nTypes > 1) {
+    float tx = PAD - EX.sType.pos, chH = 56;
+    gfx_clip_push(0, y - 4, SB_W, chH + 8);
+    float totalW = 0;
+    for (int i = 0; i < EX.nTypes; i++) {
+      float w = chip(tx, y, ex_type_label(EX.types[i]), i == EX.typeIdx, ex_type_act, i, 0);
+      tx += w + 12; totalW += w + 12;
+    }
+    gfx_clip_pop();
+    EX.sType.max = totalW - 12 + 2 * PAD - SB_W; if (EX.sType.max < 0) EX.sType.max = 0;
+    scroll_tick(&EX.sType); ph_drag(0, y - 4, SB_W, chH + 8, &EX.sType, 0);
+    y += chH + 16;
+  }
+  /* Catalog Switcher Sub-View (Addon filter chips + scrollable catalog list) */
+  if (EX.pickCat) {
+    if (EX.nAdd > 2) {
+      float ax = PAD - EX.sAdd.pos, chH = 54, totA = 0;
+      gfx_clip_push(0, y - 4, SB_W, chH + 8);
+      for (int i = 0; i < EX.nAdd; i++) {
+        char ab[96];
+        if (i == 0) snprintf(ab, sizeof ab, "%s (%d)", EX.addNames[0], EX.addCnt[0]);
+        else snprintf(ab, sizeof ab, "%s · %d", EX.addNames[i], EX.addCnt[i]);
+        float w = chip(ax, y, ab, i == EX.addIdx, ex_add_act, i, 0);
+        ax += w + 10; totA += w + 10;
+      }
+      gfx_clip_pop();
+      EX.sAdd.max = totA - 10 + 2 * PAD - SB_W; if (EX.sAdd.max < 0) EX.sAdd.max = 0;
+      scroll_tick(&EX.sAdd); ph_drag(0, y - 4, SB_W, chH + 8, &EX.sAdd, 0);
+      y += chH + 16;
+    }
+    float listTop = y, listH = (y0 + h - INS_B - 16) - listTop; if (listH < 160) listH = 160;
+    float rowH = 104;
+    int vis[EX_CAT_MAX], nvis = 0;
+    for (int i = 0; i < EX.nCats; i++) {
+      if (EX.addIdx == 0 || !strcmp(EX.catAdd[i], EX.addNames[EX.addIdx])) vis[nvis++] = i;
+    }
+    EX.sCatList.max = nvis * rowH - listH + 24; if (EX.sCatList.max < 0) EX.sCatList.max = 0;
+    scroll_tick(&EX.sCatList); ph_drag(0, listTop, SB_W, listH, &EX.sCatList, 1);
+    gfx_clip_push(0, listTop, SB_W, listH);
+    gfx_rrect(PAD, listTop - EX.sCatList.pos, cw, nvis * rowH, 26, WHITE_A(10));
+    gfx_ring(PAD, listTop - EX.sCatList.pos, cw, nvis * rowH, 26, 1, WHITE_A(18));
+    for (int k = 0; k < nvis; k++) {
+      int ci = vis[k];
+      float ry = listTop + k * rowH - EX.sCatList.pos;
+      if (ry + rowH < listTop - 10 || ry > listTop + listH + 10) continue;
+      int on = ci == EX.catIdx;
+      float pk = press_k(PAD, ry, cw, rowH);
+      if (pk > 0) gfx_rrect(PAD, ry, cw, rowH, k == 0 || k == nvis - 1 ? 26 : 0, WHITE_A((int)(20 * pk)));
+      if (k) gfx_rect(PAD + 26, ry, cw - 52, 1, WHITE_A(14));
+      text_draw(EX.cats[ci].title, PAD + 26, ry + (EX.catAdd[ci][0] ? 18 : 34), F_BODY, on ? 800 : 600, on ? ACC2 : TXT, 0, cw - 110, ALIGN_START);
+      if (EX.catAdd[ci][0]) text_draw(EX.catAdd[ci], PAD + 26, ry + 58, F_SMALL - 2, 500, TXT3, 0, cw - 110, ALIGN_START);
+      if (on) icon_draw("ph_check", PAD + cw - 62, ry + rowH * 0.5f - 18, 36, ACC2);
+      hit_act(PAD, ry, cw, rowH, ex_cat_pick, ci, 0);
+    }
+    gfx_clip_pop();
+    return;
+  }
+  /* Row 2: Active Catalog Picker Pill (tap to browse all catalogs + addon filter) */
+  if (EX.nCats > 0 && EX.catIdx >= 0 && EX.catIdx < EX.nCats) {
+    float ph = 74, pk = press_k(PAD, y, cw, ph);
+    gfx_rrect(PAD, y, cw, ph, 22, pk > 0 ? WHITE_A(26) : WHITE_A(14));
+    gfx_ring(PAD, y, cw, ph, 22, 1.2f, WHITE_A(34));
+    const char *cname = EX.cats[EX.catIdx].title;
+    const char *aname = EX.catAdd[EX.catIdx];
+    text_draw(cname, PAD + 24, y + (aname[0] ? 11 : 22), F_BODY, 700, TXT, 0, cw - 130, ALIGN_START);
+    if (aname[0]) text_draw(aname, PAD + 24, y + 42, F_TINY + 1, 500, TXT3, 0, cw - 130, ALIGN_START);
+    char cntB[24]; snprintf(cntB, sizeof cntB, "%d/%d", EX.catIdx + 1, EX.nCats);
+    text_draw(cntB, PAD + cw - 60, y + ph * 0.5f - text_line_height(F_TINY + 1) * 0.5f, F_TINY + 1, 600, TXT3, 0, 0, ALIGN_END);
+    icon_draw("ph_chev", PAD + cw - 48, y + ph * 0.5f - 14, 28, WHITE_A(160));
+    hit_act(PAD, y, cw, ph, ex_cat_toggle, 0, 0);
+    y += ph + 14;
+  }
+  /* Row 3+: Dynamic Catalog Extra Chips (Genre, Year, Sort, etc.) */
+  for (int e = 0; e < EX.nEx && e < 2; e++) {
+    if (EX.nExOpts[e] <= 0) continue;
+    Scroll *sc = e == 0 ? &EX.sEx0 : &EX.sEx1;
+    float gx = PAD - sc->pos, chH = 54, totG = 0;
+    gfx_clip_push(0, y - 4, SB_W, chH + 8);
+    if (!EX.exReq[e]) {
+      const char *allLbl = !strcmp(EX.exNames[e], "genre") ? T("All genres") : T("All");
+      float w = chip(gx, y, allLbl, EX.exIdx[e] < 0, ex_extra_act, e, -1);
+      gx += w + 10; totG += w + 10;
+    }
+    for (int i = 0; i < EX.nExOpts[e]; i++) {
+      float w = chip(gx, y, EX.exOpts[e][i], EX.exIdx[e] == i, ex_extra_act, e, i);
+      gx += w + 10; totG += w + 10;
+    }
+    gfx_clip_pop();
+    sc->max = totG - 10 + 2 * PAD - SB_W; if (sc->max < 0) sc->max = 0;
+    scroll_tick(sc); ph_drag(0, y - 4, SB_W, chH + 8, sc, 0);
+    y += chH + 14;
+  }
+  /* Body: Paginated Poster / Landscape Grid */
+  float gridTop = y, gridH = (y0 + h - INS_B - 12) - gridTop; if (gridH < 200) gridH = 200;
+  gfx_clip_push(0, gridTop, SB_W, gridH);
+  if (EX.loading && EX.items.n == 0) {
+    spinner(SB_W * 0.5f, gridTop + gridH * 0.42f, 24);
+    text_draw(T("Loading catalog…"), SB_W * 0.5f, gridTop + gridH * 0.42f + 46, F_SMALL + 1, 600, TXT2, 0, 0, ALIGN_CENTER);
+  } else if (!EX.loading && EX.items.n == 0) {
+    text_draw(T("No titles in this catalog"), SB_W * 0.5f, gridTop + gridH * 0.36f, F_BODY, 700, TXT, 0, cw, ALIGN_CENTER);
+    button(SB_W * 0.5f - 130, gridTop + gridH * 0.36f + 64, 260, 72, NULL, T("Retry"), 1, ex_retry_act, 0, 0);
+  } else {
+    float contentH = 0;
+    if (EX.wide) {
+      int cols = SB_W >= 1050 ? 3 : 2;
+      float gap = 14, ww = (cw - gap * (cols - 1)) / (float)cols, wh = ww * 9.0f / 16.0f;
+      for (int i = 0; i < EX.items.n; i++) {
+        float ix = PAD + (i % cols) * (ww + gap), iy = gridTop + (i / cols) * (wh + gap) - EX.v.pos;
+        if (iy + wh < gridTop - 10 || iy > gridTop + gridH + 10) continue;
+        card_at(&EX.items.items[i], ix, iy, ww, wh, 1, 1, lift_key(&EX.items, i), ph_pressed(ix, iy, ww, wh));
+        hit_act(ix, iy, ww, wh, ex_item_act, 0, i);
+      }
+      contentH = ((EX.items.n + cols - 1) / cols) * (wh + gap);
+    } else {
+      contentH = poster_grid(&EX.items, gridTop - EX.v.pos, ex_item_act, 0, -1);
+    }
+    if (EX.paging) { spinner(SB_W * 0.5f, gridTop + contentH - EX.v.pos + 36, 18); contentH += 76; }
+    EX.v.max = contentH - gridH + 32; if (EX.v.max < 0) EX.v.max = 0;
+    scroll_tick(&EX.v); ph_drag(0, gridTop, SB_W, gridH, &EX.v, 1);
+    if (EX.more && !EX.paging && EX.v.max > 0 && EX.v.pos > EX.v.max - 360 && EX.catIdx >= 0 && EX.catIdx < EX.nCats) {
+      CatalogDef d = EX.cats[EX.catIdx];
+      const char *nms[2], *vls[2]; int cnt = 0;
+      for (int e = 0; e < EX.nEx && e < 2; e++) if (EX.exIdx[e] >= 0 && EX.exIdx[e] < EX.nExOpts[e]) { nms[cnt] = EX.exNames[e]; vls[cnt] = EX.exOpts[e][EX.exIdx[e]]; cnt++; }
+      sb_disc_with_extras(&d, nms, vls, cnt);
+      EX.paging = 1;
+      sb_catalog_page(&d, EX.skipAt, ex_on_page, (void *)(uintptr_t)EX.gen);
+    }
+  }
+  gfx_clip_pop();
+}
+static int ex_key(int k) { if (k == K_BACK && EX.pickCat) { EX.pickCat = 0; return 1; } return 0; }
+static void ex_on_close(void) { EX.open = 0; EX.pickCat = 0; }
+static const PhSheet exSheet = { ex_draw, ex_key, ex_on_close, 1120.0f, NULL };
+static void explore_open(const char *preferType, const char *preferCatTitle) {
+  EX.nTypes = sb_disc_types(EX.types, 16);
+  if (EX.nTypes <= 0) return;
+  EX.pickCat = 0; EX.open = 1;
+  memset(&EX.sType, 0, sizeof EX.sType); memset(&EX.sAdd, 0, sizeof EX.sAdd);
+  int ti = 0;
+  const char *wantT = (preferType && *preferType) ? preferType : store_get("discType", "");
+  if (wantT[0]) for (int i = 0; i < EX.nTypes; i++) if (!strcmp(EX.types[i], wantT)) { ti = i; break; }
+  ex_select_type(ti, !(preferCatTitle && *preferCatTitle));
+  if (preferCatTitle && *preferCatTitle) {
+    for (int i = 0; i < EX.nCats; i++) {
+      if (!strcasecmp(EX.cats[i].title, preferCatTitle)) { EX.catIdx = i; ex_sync_extras(); ex_load_grid(); break; }
+    }
+  }
+  ph_sheet_open(&exSheet);
+}
+static void explore_row_act(int rowIdx, int b2) {
+  (void)b2; Board *b = me();
+  if (rowIdx < 0 || rowIdx >= b->n) return;
+  pplat_haptic_k(HK_TICK, 0.5f);
+  explore_open(b->rows[rowIdx].def.type, b->rows[rowIdx].def.title);
+}
+static void cats_act(int a, int b2) {
+  (void)a; (void)b2; Board *b = me();
+  const char *pt = b->filter == 1 ? "series" : b->filter == 2 ? "movie" : NULL;
+  explore_open(pt, NULL);
+}
 static int fAll; /* (Series or Movies chosen: an "All" chip first, back to everything) */
 static void filter_set(int i, int b2) { (void)b2; Board *b = me(); int nf = fAll ? i : i + 1; if (nf == b->filter) return; b->swDir = nf > b->filter ? 1 : -1; b->filter = nf; timer_start(&b->sw, 0.34f); }
 static void ctx_act(int i, int b2) { Board *b = me(); int cats = b->n ? 1 : 0; if (fAll) { if (i == 0) { filter_set(0, b2); return; } i--; }
   if (i == 0 || i == 1) { filter_act(i + 1, b2); return; }
   int j = i - 2; if (cats && j == 0) { cats_act(0, 0); return; } if (ai_enabled() && j == cats) { ph_ai_show(); return; } }
-static void cats_act(int a, int b2) { (void)a; (void)b2; Board *b = me(); static const char *names[MAXR]; static char buf[MAXR][96]; int n = 0; for (int i = 0; i < b->n && n < MAXR; i++) { snprintf(buf[n], sizeof buf[n], "%s", T(b->rows[i].def.title)); names[n] = buf[n]; n++; } choices_open(T("Categories"), names, n, -1, cat_pick); }
 
 static void enter(const void *params) { (void)params; Board *b = me(); bg_clear(); if (!b->n || b->lib != lib_version() || (adSig && sb_addons_sig() != adSig)) load(b, 0); /* (made with other addons on: a switch or a toggle while away, its catalogs asked again) */ else lib_rows(b); { extern int app_entered_by_swipe; if (app_entered_by_swipe) b->in.on = 0; else timer_start(&b->in, 0.4f); } } /* swiped back to: already in place */
 static void leave(void) {}
@@ -219,7 +527,7 @@ static void draw(void) {
   { static Tween allT; static int seen; if (!seen) { seen = 1; tween_set(&allT, b->filter != 0); } /* the All chip: grows in beside Series when one is chosen, shrinks away (lit, as chosen) when All is */
     tween_to(&allT, b->filter != 0 ? 1 : 0, 0.3f, EASE_WEB); tween_tick(&allT, phDt);
     fAll = b->filter != 0 || allT.v > 0.01f; ctx_row(ctx_act); if (fAll) ctx_add_k(T("All"), b->filter == 0, allT.v); }
-  ctx_add(T("Series"), b->filter == 1); ctx_add(T("Movies"), b->filter == 2); if (b->n) ctx_add(T("Categories"), 0); if (ai_enabled()) ctx_add(T("Mood"), 0); ctx_slide(filter_set, fAll ? 3 : 2); ctx_scrolled(b->v.pos);
+  ctx_add(T("Series"), b->filter == 1); ctx_add(T("Movies"), b->filter == 2); if (b->n) ctx_add(T("Explore"), 0); if (ai_enabled()) ctx_add(T("Mood"), 0); ctx_slide(filter_set, fAll ? 3 : 2); ctx_scrolled(b->v.pos);
   const Item *hi = disc ? NULL : hero_item(b);
   if (!disc) {
     float hh = SB_W * 0.86f + INS_T; char buf[600];
@@ -263,7 +571,15 @@ static void draw(void) {
     if (o < 0 || o >= b->n) continue; int i = o; HRow *r = &b->rows[i]; b->lastY[i + 2] = y + b->v.pos - INS_T - 20;
     if (b->filter && strcmp(r->def.type, b->filter == 1 ? "series" : "movie")) continue;
     if (!r->got) { waiting++; continue; }
-    char t[200]; snprintf(t, sizeof t, "%s", T(r->def.title)); y += row_draw(t, &r->list, 0, y, &r->s, i, focus, b->fr == i ? b->fi : -1); row_more(b, i); }
+    char t[200]; snprintf(t, sizeof t, "%s", T(r->def.title)); float ry0 = y;
+    y += row_draw(t, &r->list, 0, y, &r->s, i, focus, b->fr == i ? b->fi : -1); row_more(b, i);
+    if (r->list.n > 0 && ry0 > -40 && ry0 < SB_H - 40) {
+      const char *sa = T("See all"); float sw = text_width(sa, F_SMALL - 1, 700, 0) + 46, sx = SB_W - PAD - sw, sy = ry0 + 4;
+      gfx_rrect(sx, sy, sw, 40, 20, WHITE_A(14)); gfx_ring(sx, sy, sw, 40, 20, 1, WHITE_A(28));
+      text_draw(sa, sx + 16, sy + 20 - text_line_height(F_SMALL - 1) * 0.5f, F_SMALL - 1, 700, ACC2, 0, 0, ALIGN_START);
+      icon_draw("ph_chev", sx + sw - 28, sy + 9, 22, ACC2);
+      hit_act(sx - 8, sy - 6, sw + 16, 52, explore_row_act, i, 0);
+    } }
   gfx_offset_pop();
   if (waiting) for (int k = 0; k < 2 && y < SB_H; k++) { ph_text(PAD, y + 10, 260, 1, F_H2 - 2, 40, ALIGN_START); for (int c = 0; c < 4; c++) ph_box(PAD + c * (POSTER_W + 14), y + 52, POSTER_W, POSTER_H, 14); y += 52 + POSTER_H + 36; }
   gfx_opacity_pop();
