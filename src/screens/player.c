@@ -398,13 +398,17 @@ static int tv_code(const char *tv, int lo, int hi) { for (const char *p = tv; p 
 static const char *fail_reason(void) {
   const char *tv = video_error(); char lab[1100]; snprintf(lab, sizeof lab, "%s %s", P.sname, P.st.filename); for (char *c = lab; *c; c++) *c = (char)tolower((unsigned char)*c);
   const TvCaps *c = best_caps(); int localP2p = P.isP2p && !strncmp(P.url, "http://127.0.0.1", 16); int http = (!P.isP2p || !localP2p) && !strncmp(P.url, "http", 4) && P.sizeTok; /* (a torrent server on the home network is an HTTP stream; only the on-device engine is loopback) */
-  fprintf(stderr, "[player] why: tv \"%s\", %s %d, peers \"%s\"\n", tv, P.isP2p ? "torrent" : "http", P.httpSt, P.p2pLine);
-  if (http && P.httpSt == 0) return T("The stream’s server didn’t answer");
-  if (http && (P.httpSt == 401 || P.httpSt == 403)) return T("The stream’s server refused it: check your debrid account");
-  if (http && (P.httpSt == 404 || P.httpSt == 410)) return T("The stream’s server can’t find this file");
-  if (http && P.httpSt == 429) return T("The stream’s server is busy: try again in a moment");
-  if (http && P.httpSt >= 500) return T("The stream’s server has a problem");
-  if (http && P.httpSt >= 400) return T("The stream’s server didn’t send the video");
+  int rSt = 0, rBad = 0; const char *rUrl = P.relay[0] ? P.relay : (!strncmp(P.url, "http://127.0.0.1:", 17) && strstr(P.url, "/s/")) ? P.url : NULL;
+  if (rUrl) hproxy_last_err(rUrl, &rSt, &rBad);
+  int st = rSt >= 400 ? rSt : P.httpSt;
+  fprintf(stderr, "[player] why: tv \"%s\", %s %d (relay %d%s), peers \"%s\"\n", tv, P.isP2p ? "torrent" : "http", P.httpSt, rSt, rBad ? " non-video" : "", P.p2pLine);
+  if (rBad && st < 400) return T("The stream’s server didn’t send the video");
+  if (http && st == 0 && !rSt) return T("The stream’s server didn’t answer");
+  if ((http || rSt) && (st == 401 || st == 403)) return T("The stream’s server refused it: check your debrid account");
+  if ((http || rSt) && (st == 404 || st == 410)) return T("The stream’s server can’t find this file");
+  if ((http || rSt) && st == 429) return T("The stream’s server is busy: try again in a moment");
+  if ((http || rSt) && st >= 500) return T("The stream’s server has a problem");
+  if ((http || rSt) && st >= 400) return T("The stream’s server didn’t send the video");
   /* the TV read the file and refused its format (201 / 203 its codec, 204 "Fail To Demultiplex" its container): said as that
      even on a torrent with few peers, which only waits for data, it does not end in these */
   int fmtRefused = tv_code(tv, 201, 201) || tv_code(tv, 203, 204) || strstr(tv, "Codec") || strstr(tv, "Demultiplex");
@@ -3345,7 +3349,7 @@ void player_tick(float dt) {
   /* Trakt: what plays, every frame (it decides when to tell; trailers and live broadcasts never) */
   if (!P.isTrailer && !live_bcast() && !wrong_file()) { int ep = episodic(); ScrobbleItem si = { P.type, P.id, P.name, P.year, ep ? P.season : -1, ep ? P.episode : -1 };
     scrobble_player(&si, vs == VID_PLAYING && video_live() ? 1 : paused() ? 2 : 0, video_time(), dur()); }
-  if (P.started && mkv && !P.isTrailer && (!P.isP2p || sp_torrents()) && !sp_active()) { static double spAt; if (now_() - spAt > 0.1) { spAt = now_(); double t0 = video_time(), b0 = video_buffered_end(); char sk[300]; snprintf(sk, sizeof sk, "%s|%s|%.0f|%.0f", P.id, P.vid, P.size, dur()); sp_player_tick(prev_src_pick(), sk, P.isP2p || !strncmp(P.url, "http://127.0.0.1", 16), live_bcast() || !strcmp(P.type, "tv") || !strcmp(P.type, "channel"), t0, dur(), b0 > t0 ? b0 - t0 : -1, (vs == VID_BUFFERING || vs == VID_LOADING) && !P.pw.on, paused() || P.pw.on); } } /* (seek previews not started yet: asked ten times a second, so they start the moment the index is in) */
+  if (P.started && (P.live || P.pw.on) && mkv && !P.isTrailer && (!P.isP2p || sp_torrents()) && !sp_active()) { static double spAt; if (now_() - spAt > 0.1) { spAt = now_(); double t0 = video_time(), b0 = video_buffered_end(); char sk[300]; snprintf(sk, sizeof sk, "%s|%s|%.0f|%.0f", P.id, P.vid, P.size, dur()); sp_player_tick(prev_src_pick(), sk, P.isP2p || !strncmp(P.url, "http://127.0.0.1", 16), live_bcast() || !strcmp(P.type, "tv") || !strcmp(P.type, "channel"), t0, dur(), b0 > t0 ? b0 - t0 : -1, (vs == VID_BUFFERING || vs == VID_LOADING) && !P.pw.on, paused() || P.pw.on); } } /* wait until playback is live (or previews-first wait is active) */
 #ifndef SB_PHONE
   { static double last = -9; static int was; double d = dur(); double f = P.seekT >= 0 ? P.seekT : P.hvOn && d > 0 ? P.hvP * d : -1; int on = f >= 0; /* the remote's scrub, or the pointer over the bar: its pictures first (told as it moves) */
     if (on != was || (on && fabs(f - last) > 0.4)) { sp_focus(f, 0); last = f; was = on; } }
@@ -3368,31 +3372,44 @@ void player_tick(float dt) {
       P.chapWant = 0; P.mp4Asked = 1; mp4_chapters(P.url, on_mp4_chapters, NULL); }
     else if (n >= 0) { P.chapWant = 0; PlayerChapter pc[64]; for (int i = 0; i < n; i++) { snprintf(pc[i].name, sizeof pc[i].name, "%s", mc[i].name); pc[i].s = mc[i].s; pc[i].e = mc[i].e < 0 ? dur() : mc[i].e; } player_chapters(P.url, pc, n); } }
   chap_generate();
-  if (P.dts.conv == 2 && !P.failed && (vs == VID_ERROR || (!video_live() && now_() - P.dts.convT0 > 25))) { dts_conv_failed(vs == VID_ERROR ? video_error() : "no picture after 25 s"); return; }
+  if (P.dts.conv == 2 && !P.failed && (vs == VID_ERROR || earlyEnd || (!video_live() && now_() - P.dts.convT0 > 25))) { dts_conv_failed(earlyEnd ? "ended early" : vs == VID_ERROR ? video_error() : "no picture after 25 s"); return; }
   if (P.dts.deferUntil) dts_defer_tick();
   if (vs == VID_ERROR && !P.failed && P.started && P.isP2p && !P.p2pRetried && p2p_moved_recently()) { /* the torrent's storage moved (a USB drive pulled out): the same stream once more, same moment */
-    P.p2pRetried = 1; P.startAt = P.lastPos > 0 ? P.lastPos : 0; P.didResume = 0; P.live = 0; fprintf(stderr, "[player] stream error after the torrent storage moved: again at %.0f s\n", P.startAt); video_load(P.url); tv_text_again(); vs = video_state(); }
-  if (vs == VID_ERROR && !P.failed && P.started && live_reload("stream error")) vs = video_state();
+    P.p2pRetried = 1; P.startAt = P.lastPos > 0 ? P.lastPos : 0; P.didResume = 0; P.live = 0; P.streamErrAt = 0; fprintf(stderr, "[player] stream error after the torrent storage moved: again at %.0f s\n", P.startAt); video_load(P.url); tv_text_again(); vs = video_state(); earlyEnd = 0; }
+  if (vs == VID_ERROR && !P.failed && P.started && live_reload("stream error")) { vs = video_state(); earlyEnd = 0; }
   /* a channel whose stream loaded and never started (this TV's player buffering on, no error): its next stream, as an
      error would (the server noted, its streams tried last from now on) */
   if (liveLoadAt > 0 && live_title() && !P.isTrailer && P.started && !P.live && !P.failed && !video_live() && now_() - liveLoadAt > (getenv("SB_LIVE_WAIT") ? atof(getenv("SB_LIVE_WAIT")) : LIVE_START_WAIT) + liveExtra + (video_load_completed() ? 6 : 0)) {
     liveLoadAt = 0; fprintf(stderr, "[player] the channel's stream did not start in %.0f s (%.0f s more for a held decoder)\n", LIVE_START_WAIT, liveExtra); if (liveExtra <= 0 && !video_load_completed()) live_host_failed(P.url); fail(T("This channel isn't answering right now")); vs = video_state(); }
-  if ((vs == VID_ERROR || earlyEnd) && !P.failed && P.started && P.relay[0] && !P.relayOff && !net_is_lan_url(P.url)) { P.relayOff = 1; hproxy_tap_off(P.relay); fprintf(stderr, "[player] error through the relay: the file straight\n"); double at = P.lastPos > 1 ? P.lastPos : 0; if (at > 0) { P.startAt = at; P.didResume = 0; } P.live = 0; P.liveT0 = 0; P.steadyAt = 0; P.vidAt = now_(); P.curAud = -1; P.infoKey[0] = 0; video_load(P.url); tv_text_again(); vs = video_state(); } /* (as before the relay, at the same moment) */
+  if ((vs == VID_ERROR || earlyEnd) && !P.failed && P.started && P.relay[0] && !P.relayOff && !net_is_lan_url(P.url)) { P.relayOff = 1; hproxy_tap_off(P.relay); fprintf(stderr, "[player] error through the relay: the file straight\n"); double at = P.lastPos > 1 ? P.lastPos : 0; if (at > 0) { P.startAt = at; P.didResume = 0; } P.live = 0; P.liveT0 = 0; P.steadyAt = 0; P.streamErrAt = 0; P.vidAt = now_(); P.curAud = -1; P.infoKey[0] = 0; video_load(P.url); tv_text_again(); vs = video_state(); earlyEnd = 0; } /* (as before the relay, at the same moment) */
   if ((vs == VID_ERROR || earlyEnd) && !P.failed && P.started) {
-    if (P.isTrailer && trailer_step_down("stream error", P.live)) vs = video_state();
-    else if (P.alt[0] && !P.altTried) { P.altTried = 1; fprintf(stderr, "[player] error, the fallback URL\n"); double at = P.lastPos > 1 ? P.lastPos : 0; if (at > 0) { P.startAt = P.lastPos; P.didResume = 0; } P.live = 0; P.liveT0 = 0; P.steadyAt = 0; P.vidAt = now_(); P.curAud = -1; P.infoKey[0] = 0; video_load(P.alt); tv_text_again(); vs = video_state(); }
+    if (P.isTrailer && trailer_step_down("stream error", P.live)) { vs = video_state(); earlyEnd = 0; }
+    else if (P.alt[0] && !P.altTried) { P.altTried = 1; fprintf(stderr, "[player] error, the fallback URL\n"); double at = P.lastPos > 1 ? P.lastPos : 0; if (at > 0) { P.startAt = P.lastPos; P.didResume = 0; } P.live = 0; P.liveT0 = 0; P.steadyAt = 0; P.streamErrAt = 0; P.vidAt = now_(); P.curAud = -1; P.infoKey[0] = 0; video_load(P.alt); tv_text_again(); vs = video_state(); earlyEnd = 0; }
     else if (!P.isTrailer && !live_title() && P.streamRetries < (net_is_lan_url(P.url) ? 3 : 2) && (earlyEnd || ({ const char *tv = video_error(); (tv && (strstr(tv, "Network") || tv_code(tv, 300, 399))) || P.played > 2.0 || P.lastPos > 2.0; }))) {
       /* a stream that drops mid-film (network hiccup, lost peers, a decoder restart): wait a moment and pick it up at the same place, instead of stopping on the error screen */
       if (!P.streamErrAt) { P.streamErrAt = now_(); P.live = 0; P.liveT0 = 0; P.steadyAt = 0; P.errAt = 0; set_status(T("Reconnecting…")); if (status[0]) status_apply(status); }
       if (now_() - P.streamErrAt >= 1.2 + P.streamRetries * 0.6) {
         double at = P.lastPos > 1 ? P.lastPos : 0;
         P.streamRetries++; P.streamErrAt = 0; P.streamOkAt = now_(); P.startAt = at; P.didResume = 0; P.curAud = -1; P.infoKey[0] = 0; P.vidAt = now_(); P.steadyAt = 0;
+        if (P.relay[0] && P.relayOff && P.streamRetries == 2 && !P.altTried) P.relayOff = 0;
         const char *u = P.altTried && P.alt[0] ? P.alt : play_url();
-        fprintf(stderr, "[player] stream interrupted after %.0f s: reconnecting (%d/%d) at %.0f s\n", P.played, P.streamRetries, net_is_lan_url(P.url) ? 3 : 2, at);
-        video_load(u); tv_text_again(); vs = video_state();
+        fprintf(stderr, "[player] stream interrupted after %.0f s: reconnecting (%d/%d%s) at %.0f s\n", P.played, P.streamRetries, net_is_lan_url(P.url) ? 3 : 2, (u == P.relay) ? " via relay" : "", at);
+        video_load(u); tv_text_again(); vs = video_state(); earlyEnd = 0;
       }
     }
-    else { if (!P.errAt) P.errAt = now_(); if (!P.sizeTok || P.sizeAns || now_() - P.errAt > 4) fail(earlyEnd ? T("The connection to the stream dropped") : fail_reason()); } } /* the first URL failed: the same file the other way; the reason waits for the server's answer (4 s at most) */
+    else { if (!P.errAt) P.errAt = now_(); if (!P.sizeTok || P.sizeAns || now_() - P.errAt > 4) {
+        const char *rsn = fail_reason();
+        if (earlyEnd && !strcmp(rsn, T("Playback error"))) rsn = T("The connection to the stream dropped");
+        char diag[48] = ""; int rSt = 0, rBad = 0; const char *rUrl = P.relay[0] ? P.relay : (!strncmp(P.url, "http://127.0.0.1:", 17) && strstr(P.url, "/s/")) ? P.url : NULL;
+        if (rUrl) hproxy_last_err(rUrl, &rSt, &rBad);
+        int stc = rSt >= 400 ? rSt : P.httpSt >= 400 ? P.httpSt : 0;
+        const char *tv = video_error(); int tvc = tv ? atoi(tv) : 0;
+        if (stc) snprintf(diag, sizeof diag, " [HTTP %d]", stc);
+        else if (rBad) snprintf(diag, sizeof diag, " [proxy]");
+        else if (tvc > 0) snprintf(diag, sizeof diag, " [TV %d]", tvc);
+        else if (earlyEnd) snprintf(diag, sizeof diag, " [EOF %.0fs]", P.lastPos > 0 ? P.lastPos : video_time());
+        if (diag[0]) { char full[320]; snprintf(full, sizeof full, "%s%s", rsn, diag); fail(full); } else fail(rsn);
+      } } } /* the first URL failed: the same file the other way; the reason waits for the server's answer (4 s at most) */
   /* a channel that loaded and shows no picture 12 s on (it answers, then nothing: a dead origin behind a CDN, a key
      refused, a playlist that never moves): its next stream, as an error would; the preview gives up the same way */
   if (live_title() && !P.isTrailer && P.started && !P.live && !P.failed && P.vidAt && !video_live() && now_() - P.vidAt > 12) { P.vidAt = 0; fail(T("This channel isn't broadcasting right now")); }
@@ -3445,11 +3462,12 @@ void player_tick(float dt) {
   if (!P.live && P.started && video_live()) { /* (P.started: this title's own stream asked for, as start_video says; before it, a picture still running is another's: Home's trailer while the best stream is chosen) */
     if (!P.liveT0) { P.liveT0 = now_(); P.steadyAt = 0; apply_aspect(); try_resume(); if (!P.isTrailer) { auto_audio(); load_emb_tracks(); } }
     int steady = (video_state() == VID_PLAYING || paused()) && !video_settling(); if (!steady) P.steadyAt = 0; else if (!P.steadyAt) P.steadyAt = now_();
-    if ((P.steadyAt && now_() - P.steadyAt > (P.quiet ? 0.06 : 0.35)) || now_() - P.liveT0 > 15) { /* (a channel switched to: up at its first frames) */ P.live = 1; pg_ask(); if (live_title()) { live_reach_set(P.id, 1); live_found_keep(P.id, &P.st); } /* (a channel: it really plays; its stream kept as the one that does) */ if (!live_title() && !P.isTrailer) { char raw[1100]; snprintf(raw, sizeof raw, "%s %s", P.sname, P.st.filename); best_fmt_played(best_fmt_of(raw)); } /* (a format that plays here: its refusals forgotten) */ fprintf(stderr, "[player] picture running after %.1f s\n", now_() - P.liveT0); ctx_playing(); /* (what plays, for a crash report: never its title) */ if (P.streamOkAt && now_() - P.streamOkAt > 45.0) { P.streamRetries = 0; P.streamOkAt = 0; } if (P.streamRetries && status[0]) set_status(""); if (resumeMsg[0]) { toast(resumeMsg, 2500, NULL); resumeMsg[0] = 0; }
+    if ((P.steadyAt && now_() - P.steadyAt > (P.quiet ? 0.06 : 0.35)) || now_() - P.liveT0 > 15) { /* (a channel switched to: up at its first frames) */ P.live = 1; P.streamErrAt = 0; pg_ask(); if (live_title()) { live_reach_set(P.id, 1); live_found_keep(P.id, &P.st); } /* (a channel: it really plays; its stream kept as the one that does) */ if (!live_title() && !P.isTrailer) { char raw[1100]; snprintf(raw, sizeof raw, "%s %s", P.sname, P.st.filename); best_fmt_played(best_fmt_of(raw)); } /* (a format that plays here: its refusals forgotten) */ fprintf(stderr, "[player] picture running after %.1f s\n", now_() - P.liveT0); ctx_playing(); /* (what plays, for a crash report: never its title) */ if (P.streamRetries && status[0]) set_status(""); if (resumeMsg[0]) { toast(resumeMsg, 2500, NULL); resumeMsg[0] = 0; }
       { static int tr; const char *e = getenv("SB_PLAY_TRAY"); if (e && !tr) { tr = 1; open_tray(!strcmp(e, "src") ? 2 : !strcmp(e, "eps") ? 1 : !strcmp(e, "aud") ? 3 : 4); } } } } /* (development: SB_PLAY_TRAY=src|eps|aud|subs opens that tray once the picture runs, for pictures of it) */
   if (!video_live()) P.liveT0 = 0;
   if (P.live && !P.skipsAsked && dur() > 0) load_skips(); /* once the length is known: segments are checked against it */
   if (P.live) {
+    if (vs == VID_PLAYING && P.streamOkAt && now_() - P.streamOkAt > 45.0) { P.streamRetries = 0; P.streamOkAt = 0; }
     if (video_width() != P.lastVw || video_height() != P.lastVh) apply_aspect(); /* the picture's size became known or changed */
     if (P.aspRefreshAt && now_() >= P.aspRefreshAt) { P.aspRefreshAt = 0; if (paused()) video_seek(video_time()); }
     if (paused() && P.prompt.autoN) { P.prompt.autoN = 0; paint_prompt(); } /* paused: nothing goes on or skips by itself (credits included) */
