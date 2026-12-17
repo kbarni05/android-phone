@@ -23,7 +23,7 @@
 #include "screens/detail.h"
 #include "core/live.h"
 #include "core/notify.h"
-#include "core/mkvsubs.h"
+#include "core/mkvpeek.h"
 #include "core/hproxy.h"
 #include "core/store.h"
 
