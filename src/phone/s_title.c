@@ -457,8 +457,8 @@ static void draw(void) { ph_fly_ready(&D.it);
       } } }
   { static Tween da; static unsigned g; if (g != D.gen) { g = D.gen; tween_set(&da, 0); } tween_to(&da, D.it.description[0] ? 1 : 0, 0.4f, EASE_CSS_EASE); tween_tick(&da, phDt);
     float dw = wide ? SB_W * 0.48f : SB_W - 2 * PAD; int nb = wide ? (ph_tabw() ? 3 : 2) : 4;
+    int df = F_BODY + 2; float lh0 = 41.0f, txW = dw;
     if (D.it.description[0]) {
-      int df = F_BODY + 2; float lh0 = 41.0f, txW = dw;
       int full = text_wrap_count(D.it.description, txW, 40, df, 500, 0); if (full < 1) full = 1;
       int hasMore = full > nb; int lim = D.descOpen ? 40 : nb;
       int shown = D.descOpen ? full : (full < nb ? full : nb);
@@ -474,7 +474,8 @@ static void draw(void) { ph_fly_ready(&D.it);
       gfx_opacity_pop();
       y += bh + 22.0f;
     } else if (!D.gotMeta) {
-      y += nb * 41.0f + 22.0f;
+      ph_text(PAD, y, txW, nb, df, lh0, ALIGN_START); /* the synopsis' waiting look while the details arrive */
+      y += nb * lh0 + 22.0f;
     } } /* (clean editorial synopsis; reserves room while details arrive) */
   if (!D.gotMeta) { for (int i = 0; i < 4; i++) ph_circle(PAD + i * 136 + 60, y + 60, 60); y += 170 + 20; } /* (their room while the details come) */
   else if (D.ncast) { /* the people: faces that slide sideways with character roles */
