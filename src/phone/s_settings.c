@@ -1092,29 +1092,39 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         y += h + 30; }
       break;
     case P_DISPLAY: title = T("Display"); {
-      /* Live compact Display, Glass & Ambient Cinema Glow preview card */
-      { float px = gx, pw = gw, ph = 186.0f;
-        const char *ag = store_get("ambientGlow", "subtle");
+      /* Live animated Display, Glass & Cinema Ambient Light preview card */
+      { float px = gx, pw = gw, ph = 200.0f;
+        const char *ag = store_get("ambientGlow", "cinema");
+        const char *sp = store_get("ambientSpeed", "balanced");
         int glOn = strcmp(store_get("uiGlass", "glass"), "solid") != 0;
-        int vivid = !strcmp(ag, "vivid"), ambOn = strcmp(ag, "off") != 0;
-        gfx_rrect(px, y, pw, ph, 26, RGBA(10, 10, 16, 240));
+        int warm = !strcmp(ag, "warm"), vivid = !strcmp(ag, "vivid"), cin = !strcmp(ag, "cinema"), ambOn = strcmp(ag, "off") != 0;
+        gfx_rrect(px, y, pw, ph, 26, RGBA(8, 8, 12, 248));
         if (ambOn) {
-          float aa = vivid ? 0.56f : 0.28f;
+          float spd = !strcmp(sp, "dynamic") ? 2.4f : !strcmp(sp, "calm") ? 0.55f : 1.2f;
+          float tm = (float)app_now() * spd;
+          float aa = warm ? 0.48f : vivid ? 0.80f : cin ? 0.56f : 0.34f;
+          uint32_t c1 = warm ? RGB(255, 244, 224) : (ACC2 | 0xff000000u);
+          uint32_t c2 = warm ? RGB(255, 240, 214) : (ACC | 0xff000000u);
+          uint32_t c3 = warm ? RGB(255, 244, 224) : col_mix(ACC2 | 0xff000000u, RGB(58, 130, 246), 0.40f);
+          float dr = sinf(tm) * 26.0f, dr2 = cosf(tm * 0.8f) * 22.0f;
           GLuint rad = gfx_radial_tex();
           gfx_clip_push(px, y, pw, ph);
-          gfx_alpha_tex(rad, px - 60, y - 40, pw * 0.65f, ph + 80, col_alpha(ACC | 0xff000000u, aa));
-          gfx_alpha_tex(rad, px + pw * 0.45f, y - 40, pw * 0.65f, ph + 80, col_alpha(ACC2 | 0xff000000u, aa));
+          gfx_alpha_tex(rad, px - 50, y - 34 + dr, pw * 0.56f, ph + 68, col_alpha(c1, aa));
+          gfx_alpha_tex(rad, px + pw * 0.48f, y - 34 - dr2, pw * 0.56f, ph + 68, col_alpha(c2, aa));
+          gfx_alpha_tex(rad, px + pw * 0.16f + dr2, y - 54, pw * 0.68f, ph * 0.72f, col_alpha(c3, aa * 0.75f));
           gfx_clip_pop();
         }
-        float fw = pw * 0.54f, fh = ph - 52, fx = px + (pw - fw) / 2, fy = y + 26;
-        gfx_rrect(fx, fy, fw, fh, 14, RGBA(24, 22, 34, 245));
-        gfx_rrect_v(fx, fy, fw, fh, 14, col_alpha(ACC, 0.22f), col_alpha(ACC2, 0.10f));
-        gfx_ring(fx, fy, fw, fh, 14, 1.0f, WHITE_A(40));
-        float bw = fw * 0.72f, bh = 40, bx = fx + (fw - bw) / 2, by = fy + fh - bh - 14;
+        float fw = pw * 0.56f, fh = ph - 58, fx = px + (pw - fw) / 2, fy = y + 29;
+        gfx_rrect(fx, fy, fw, fh, 14, RGBA(20, 19, 28, 250));
+        gfx_rrect_v(fx, fy, fw, fh, 14, warm ? RGBA(255, 236, 200, 28) : col_alpha(ACC, 0.24f), col_alpha(ACC2, 0.10f));
+        gfx_ring(fx, fy, fw, fh, 14, 1.0f, WHITE_A(44));
+        float bw = fw * 0.74f, bh = 40, bx = fx + (fw - bw) / 2, by = fy + fh - bh - 14;
         gfx_rrect(bx, by, bw, bh, bh / 2, glOn ? RGBA(255, 255, 255, 28) : RGBA(28, 26, 38, 242));
         if (glOn) gfx_rrect_v(bx, by, bw, bh * 0.5f, bh / 2, WHITE_A(22), WHITE_A(0));
         gfx_ring(bx, by, bw, bh, bh / 2, 1.1f, WHITE_A(glOn ? 58 : 26));
-        text_draw(glOn ? T("Liquid glass") : T("Solid panes"), bx + bw / 2, by + (bh - text_line_height(F_TINY)) / 2.0f, F_TINY, 700, WHITE_A(240), 0, bw - 20, ALIGN_CENTER);
+        const char *modeLbl = !ambOn ? (glOn ? T("Liquid glass") : T("Solid panes"))
+                            : warm ? T("Warm Bias") : vivid ? T("Vivid") : cin ? T("Cinema") : T("Subtle");
+        text_draw(modeLbl, bx + bw / 2, by + (bh - text_line_height(F_TINY)) / 2.0f, F_TINY, 700, WHITE_A(242), 0, bw - 20, ALIGN_CENTER);
         gfx_ring(px, y, pw, ph, 26, 1.1f, WHITE_A(28));
         y += ph + 24;
       }
@@ -1124,10 +1134,12 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       static const Opt UIT[] = { { "90", "Small (90%)" }, { "100", "Comfortable (100%)" }, { "110", "Large (110%)" }, { "120", "Extra large (120%)" } };
       y += head(y, T("Motion")); grp(y, 1);
       ch_row(y, T("Animations"), T("Full, a calmer pace, faster, or off"), "uiMotion", MO, N(MO), "full"); y = grp_end();
-      y += head(y, T("Look")); grp(y, 4);
+      y += head(y, T("Look")); grp(y, 5);
       ch_row(y, T("Glass"), T("Solid panes are clearer and easier on older phones"), "uiGlass", GL, N(GL), "glass"); y += RH;
-      { static const Opt AG[] = { { "off", "Off" }, { "subtle", "Subtle" }, { "vivid", "Vivid" } };
-        ch_row(y, T("Ambient cinema glow"), T("Soft ambient glow along letterbox edges during playback"), "ambientGlow", AG, N(AG), "subtle"); y += RH; }
+      { static const Opt AG[] = { { "off", "Off" }, { "subtle", "Subtle" }, { "cinema", "Cinema" }, { "vivid", "Vivid" }, { "warm", "Warm Bias" } };
+        static const Opt AS[] = { { "calm", "Calm" }, { "balanced", "Balanced" }, { "dynamic", "Dynamic" } };
+        ch_row(y, T("Ambient cinema glow"), T("Real-time cinema ambient light along letterbox and pillarbox bars"), "ambientGlow", AG, N(AG), "cinema"); y += RH;
+        ch_row(y, T("Ambient reactivity"), T("How quickly ambient light follows scene colour changes"), "ambientSpeed", AS, N(AS), "balanced"); y += RH; }
       ch_row(y, T("UI scale"), NULL, "uiScale", UIS, N(UIS), "100"); y += RH;
       ch_row(y, T("Text size"), NULL, "uiTextSize", UIT, N(UIT), "100"); y = grp_end();
       break; }
