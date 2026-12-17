@@ -1,5 +1,9 @@
 # Changelog (recent releases)
 
+## v1.2.57
+- Playback settings gained **Default playback speed** (0.5×–2×) and Subtitles gained **Hearing-impaired (SDH/CC)** preference.
+- New preferences sync across TV and phone and copy into new profiles. The TV Player Studio now has Audio & Speed, subtitle matching and Stats for nerds; Home Studio edits UI font, glass, animations, menu glow and trailer quality live.
+
 ## v1.2.56
 - Kids mode is fully parent-locked: leaving Kids mode needs a non-kids profile with a PIN, enabling Kids mode asks for a parent PIN to be set first, and a child cannot edit other profiles or add new ones.
 - Added a feature request issue template, FAQ/troubleshooting notes in the README, a full recent changelog, and a two-fork source sync helper (`tools/sync_shared.py`).

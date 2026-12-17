@@ -922,13 +922,15 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       static const Opt NCO[] = { { "3", "3 s" }, { "5", "5 s" }, { "10", "10 s" }, { "15", "15 s" }, { "0", "Manual only" } };
       static const Opt BLO[] = { { "0", "Off" }, { "2", "2 episodes" }, { "3", "3 episodes" }, { "5", "5 episodes" } };
       static const Opt TRQ[] = { { "auto", "Auto" }, { "1080p", "1080p" }, { "720p", "720p" }, { "480p", "480p" } };
+      static const Opt SPEEDO[] = { { "0.5", "0.5×" }, { "0.75", "0.75×" }, { "1", "1×" }, { "1.25", "1.25×" }, { "1.5", "1.5×" }, { "2", "2×" } };
       /* Section 1: Streams & quality */
       y += head(y, T("Streams & quality"));
       double mb = best_net_mbps(); char cs[120] = ""; if (mb > 0) { char n[16]; snprintf(n, sizeof n, "%.0f", mb); snprintf(cs, sizeof cs, "%s", T1("Your connection: {n} Mbps. Play now starts the best stream", "n", n)); }
-      grp(y, 3);
+      grp(y, 4);
       sw_row(y, T("Play the best stream automatically"), cs[0] ? cs : T("Chosen by itself when a film starts"), "autoBest", 1); y += RH;
       ch_row(y, T("Preferred stream language"), NULL, "streamLangBoost", SLBO, N(SLBO), "auto"); y += RH;
-      ch_row(y, T("Trailer quality"), NULL, "trailerQuality", TRQ, N(TRQ), "auto"); y = grp_end();
+      ch_row(y, T("Trailer quality"), NULL, "trailerQuality", TRQ, N(TRQ), "auto"); y += RH;
+      ch_row(y, T("Default playback speed"), NULL, "playSpeed", SPEEDO, N(SPEEDO), "1"); y = grp_end();
       y = soft_hint(y, !store_bool("autoBest", 1), T("The app picks the best stream for you, using your languages and your connection."), 0);
       /* Section 2: Navigation & video */
       y += head(y, T("Navigation & video"));
@@ -970,9 +972,10 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
     case P_SUBS: title = T("Subtitles"); y = sub_preview(y);
       /* Section 1: Languages & filtering */
       y += head(y, T("Languages & filtering"));
-      grp(y, 4);
+      grp(y, 5);
       ch_row(y, T("Default subtitles"), NULL, "subsLang", LANGS, N(LANGS), ""); y += RH;
       { static const Opt SM[] = { { "smart", "Smart (Forced on matching audio)" }, { "all", "All subtitles" }, { "forced", "Forced only" } }; ch_row(y, T("Subtitle preference"), T("Smart: forced on matching audio, full otherwise"), "subsMode", SM, N(SM), "smart"); y += RH; }
+      { static const Opt HIO[] = { { "any", "Any" }, { "nohi", "Prefer non-HI" }, { "hi", "Prefer HI / SDH" } }; ch_row(y, T("Hearing-impaired (SDH/CC)"), NULL, "subsHiPref", HIO, N(HIO), "any"); y += RH; }
       { static const Opt SF[] = { { "all", "All" }, { "def", "Default language only" }, { "def+eng", "Default + English" }, { "eng", "English" }, { "eng,fre,gre", "English, French, Greek" }, { "eng,spa", "English, Spanish" }, { "eng,ara", "English, Arabic" }, { "eng,heb", "English, Hebrew" }, { "eng,ger", "English, German" }, { "eng,ita", "English, Italian" }, { "eng,por", "English, Portuguese" }, { "eng,tur", "English, Turkish" }, { "eng,dut", "English, Dutch" }, { "eng,pol", "English, Polish" }, { "eng,rum", "English, Romanian" }, { "eng,rus", "English, Russian" } };
         ch_row(y, T("Subtitles shown"), NULL, "subsTrayFilter", SF, N(SF), "all"); y += RH; }
       sw_row(y, T("Clean HI / SDH subtitles"), NULL, "subsStripHi", 0); y = grp_end();
