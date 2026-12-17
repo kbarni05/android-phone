@@ -1,5 +1,9 @@
 # Changelog (recent releases)
 
+## v1.2.58
+- **Big fix – stream error auto-reconnect:** a mid-playback error now shows "Reconnecting…" and reloads the same stream at the same position up to 2 times (1.2 s apart) instead of failing immediately; fallback URLs resume at the same position; retries reset after 45 s of stable playback and the status clears when playback resumes.
+- **Seek preview size:** new 75% / 100% / 125% / 150% option in Settings → Playback, scaling the scrub preview strip and pointer preview. Also in the TV Player Studio, synced and copied into new profiles.
+
 ## v1.2.57
 - Playback settings gained **Default playback speed** (0.5×–2×) and Subtitles gained **Hearing-impaired (SDH/CC)** preference.
 - New preferences sync across TV and phone and copy into new profiles. The TV Player Studio now has Audio & Speed, subtitle matching and Stats for nerds; Home Studio edits UI font, glass, animations, menu glow and trailer quality live.
