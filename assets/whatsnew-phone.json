@@ -1,15 +1,15 @@
 {
-  "version": "1.2.49",
+  "version": "1.2.50",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Catalog-First Liquid Glass Explore Redesign",
-      "text": "Redesigned the Explore sheet into a spacious catalog-first browser with a direct horizontal Liquid Glass Catalog Rail for one-tap switching across every installed catalog—removing unnecessary genre/year filter clutter to maximize poster space. Includes a header Catalogs (N) button for the Addon-filtered Catalog Directory, smart auto-centering from 'See all', and eliminated duplicate catalog requests."
+      "title": "Cinema Ambient Light Rework (Real-Time 8 Hz GPU Ambilight)",
+      "text": "Completely rebuilt Ambient Mode with an 8 Hz live 16×9 video lightmap and 2-pass GPU Gaussian blur for seamless 4-sided edge spill (fixing top/bottom sampling), automatic baked-in letterbox & pillarbox detection with hysteresis, OLED true-black floor, and subtitle-safe bottom attenuation."
     },
     {
-      "icon": "trakt",
-      "title": "Smoother Trailers & Trailer Quality Control",
-      "text": "Includes Trailer Quality preference (Auto / 1080p / 720p / 480p), automatic stutter/error step-down across resolutions, and gated trailer track probing."
+      "icon": "set_look",
+      "title": "5 Presets, Reactivity Control & Live Settings Preview",
+      "text": "Added Cinema and 6500K Warm Bias presets alongside Off / Subtle / Vivid, plus Calm / Balanced / Dynamic reactivity speed in Display Settings (with an animated live preview card) and Player Quick Tools."
     },
     "And much more."
   ],
