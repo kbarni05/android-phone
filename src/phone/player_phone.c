@@ -31,6 +31,7 @@
 #include "core/parental.h"
 #include "core/ai.h"
 #include "core/best.h"
+#include "core/setsync.h"
 #include "core/video.h"
 #include "core/live.h"
 #include "core/taste.h"
@@ -228,6 +229,17 @@ static void a_tool(int a, int b) { (void)b; pplat_haptic_k(HK_TICK, 0.6f); keep(
     const char *cur = store_get("ambientSpeed", "balanced");
     const char *nxt = !strcmp(cur, "calm") ? "balanced" : !strcmp(cur, "balanced") ? "dynamic" : "calm";
     store_set("ambientSpeed", nxt);
+  } else if (a == 13) {
+    Item it; char vid[SB_VID]; const Stream *st;
+    if (!setsync_configured()) toast(T("Set up cloud sync first"), 2400, NULL);
+    else if (player_now(&it, vid, sizeof vid, &st)) {
+      setsync_handoff_send(it.type, it.id, vid, it.name, player_time(), player_dur(), 1);
+      toast(T("Sent to your other devices"), 2200, NULL);
+    }
+  } else if (a == 14) {
+    int on = strcmp(store_get("nerdStats", "false"), "true") != 0;
+    store_set("nerdStats", on ? "true" : "false");
+    toast(on ? T("Stats for nerds on") : T("Stats for nerds off"), 1500, NULL);
   } }
 static void a_stall_next(int a, int b) { (void)a; (void)b; extern void player_try_next(void); pplat_haptic_k(HK_PICK, 0.8f); player_try_next(); }
 static void a_zap(int sd, int b) { (void)b; keep(); live_zap(sd > 0 ? 1 : -1); pplat_haptic_k(HK_TICK, 0.6f); } /* a channel: the next one, or the one before */
@@ -1160,6 +1172,8 @@ static void panel_draw(void) {
           const char *spl = !strcmp(sp, "dynamic") ? T("Dynamic") : !strcmp(sp, "calm") ? T("Calm") : T("Balanced");
           y += row_item(x, y, w, T("Ambient reactivity"), spl, NULL, 0, 0, a_tool, 12, 0);
         } }
+      y += row_item(x, y, w, T("Send to another device"), setsync_configured() ? T("Continue on TV") : T("Set up cloud sync first"), NULL, 0, 0, a_tool, 13, 0);
+      y += row_item(x, y, w, T("Stats for nerds"), !strcmp(store_get("nerdStats", "false"), "true") ? T("On") : T("Off"), NULL, !strcmp(store_get("nerdStats", "false"), "true"), 0, a_tool, 14, 0);
     }
   }
   else if (tk == 2 || tk == 5) { int n = player_src_count(), gi = -1, shown = 0; if (!n) { spinner(px + pw / 2, y + 60, 20); y += 120; }
@@ -1948,6 +1962,17 @@ void phone_player_draw(void) {
   }
   { int dim = atoi(store_get("oledDim", "0")); if (dim > 0 && player_live()) { if (dim > 60) dim = 60; gfx_rect(0, 0, SB_W, SB_H, BLACK_A((dim * 255) / 100)); } } /* (Night Mode / OLED dimmer) */
   { const char *wn = store_get("warmNight", "off"); if (player_live()) { if (!strcmp(wn, "warm")) gfx_rect(0, 0, SB_W, SB_H, RGBA(255, 148, 42, 26)); else if (!strcmp(wn, "candle")) gfx_rect(0, 0, SB_W, SB_H, RGBA(255, 128, 28, 48)); } } /* (Warm night blue-light filter) */
+  if (!strcmp(store_get("nerdStats", "false"), "true") && player_open()) {
+    static char nl[9][120]; static int nn; static double nAt;
+    if (app_now() - nAt >= 1.0) { nAt = app_now(); nn = player_nerd_lines(nl, 9); }
+    if (nn > 0) {
+      float nw = fminf(SB_W - 60, 560.0f), lh = 26.0f, nh = 28 + nn * lh + 14, nx = 28, ny = TOPY + TOPR + 18;
+      gfx_rrect(nx, ny, nw, nh, 16, RGBA(8, 8, 14, 205));
+      gfx_ring(nx, ny, nw, nh, 16, 1.0f, WHITE_A(34));
+      text_draw("STATS FOR NERDS", nx + 14, ny + 10, 16, 800, ACC2, 1.2f, 0, ALIGN_LEFT);
+      for (int i = 0; i < nn; i++) text_draw(nl[i], nx + 14, ny + 32 + i * lh, 17, 500, WHITE_A(235), 0, nw - 28, ALIGN_LEFT);
+    }
+  }
   /* (swiped away: the page under comes up through it: app.c draws it over the film as closeShade grows) */
 }
 int phone_player_tap(float x, float y) { (void)x; (void)y; return 0; }

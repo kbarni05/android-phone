@@ -39,6 +39,7 @@
 #include "core/mkvsubs.h"
 #include "core/picsubs.h"
 #include "core/best.h"
+#include "core/setsync.h"
 #ifdef SB_PHONE
 __attribute__((weak)) void video_dolby_hint(int on) { (void)on; } /* (real on Android: plat_phone_android.c -> the platform Dolby Vision player on a DV-capable phone) */
 __attribute__((weak)) int video_dolby_wanted(void) { return 1; } /* (already asked for: this stream's name said Dolby Vision) */
@@ -156,6 +157,7 @@ static struct {
   /* the paused screensaver, the file size, the picture size */
   double liveT0, steadyAt; /* the first frame came / playing steadily since */ double vidAt; /* the stream asked for (a channel with no picture 12 s on: its next stream) */
   int ssOn; double ssAt, ssCheckAt, lastAct; double size; char sizeTxt[24]; unsigned sizeTok; int httpSt, sizeAns, canNext; double errAt; int streamRetries; double streamErrAt, streamOkAt; int lastVw, lastVh; double aspRefreshAt;
+  double failAutoAt; int autoFailTries; char failReason[220]; /* #1 smart auto-failover countdown */
   /* the pointer: the time bubble over the bar */ int hvOn, barDown; float hvP; Mo hvA;
   int extTry, embKnown, embWaitOver, sameWaitOver, audWaitOver, adxWaitOver, subManual; double extRetryAt, embWaitAt, sameWaitAt, audWaitAt, adxWaitAt; /* sameWait: a show's addon file; audWait: settle audio first in smart mode; adxWait: addons before OpenSubtitles */
   /* the stream as its addon gave it (headers, group, file facts); the subtitles addons installed for this video, the
@@ -385,6 +387,15 @@ static void fail(const char *t) { if (live_title() && !P.isTrailer && P.open && 
     if (ref && P.canNext && !live_title() && autoUrl[0] && !strcmp(autoUrl, P.st.url)) {
       if (strcmp(autoVid, P.vid)) { snprintf(autoVid, sizeof autoVid, "%s", P.vid); autoTries = 0; }
       if (autoTries < 3) { autoTries++; autoUrl[0] = 0; fprintf(stderr, "[best] its pick refused for its format: the next one by itself (%d)\n", autoTries); toast(t, 2600, NULL); try_next(); return; } } }
+  if (P.canNext && !live_title() && !P.isTrailer && strcmp(store_get("autoTryNext", "true"), "false") != 0 && P.autoFailTries < 3) {
+    P.failAutoAt = now_() + 3.2;
+    snprintf(P.failReason, sizeof P.failReason, "%s", t);
+    char n[8], s[440]; snprintf(n, sizeof n, "3");
+    snprintf(s, sizeof s, "%s  ·  %s", t, T1("Trying next stream in {n} s…", "n", n));
+    set_status(s);
+    return;
+  }
+  P.failAutoAt = 0;
   char s[400];
 #ifdef SB_PHONE
   if (P.canNext) snprintf(s, sizeof s, "%s  ·  %s", t, T("Tap to try the next stream")); else snprintf(s, sizeof s, "%s", t); /* (Back and the Sources pill are there too) */
@@ -512,6 +523,8 @@ static void save_progress(int push) { double d = dur(), vt = video_time(); if (d
   if (ep && (P.marked || P.ended || at_credits())) lib_set_progress(P.id, &it, P.next.vid, 1, 0, push);
   else if (vt > 0) lib_set_progress(P.id, &it, P.vid, vt * 1000, d * 1000, push);
   if (push && vt > 0) fprintf(stderr, "[lib] place kept: %s at %.0f of %.0f s\n", P.vid, vt, d);
+  if (push && vt > 30 && !P.marked && !P.ended && !at_credits() && setsync_configured())
+    setsync_handoff_send(P.type, P.id, P.vid, P.name, vt, d, 0);
   P.lastSave = now_(); }
 /* a file far too short for the title (a debrid service's few-second clip while the real one isn't ready): never marks it watched */
 static int too_short(void) { double dn = dur(); if (dn <= 0 || dn >= 180) return 0; const char *rt = js_str(P.meta, "runtime", ""); double m = atof(rt); /* ("122 min"; none said: a whole title is never under 3 minutes) */
@@ -530,12 +543,13 @@ static void try_resume(void) {
   if (wrong_file()) return; /* (#102: not this film: from its start, the kept place untouched) */
   if (P.startAt < 0) return; /* "Watch from the beginning" */
   if (P.startAt > 0) { video_seek(P.startAt); return; } /* another source: same moment */
+  int rback = atoi(store_get("resumeBackSec", "3")); if (rback < 0) rback = 0; if (rback > 15) rback = 15;
   { float tp = lib_trakt_resume(P.id, P.vid); double d = dur(); if (tp > 0 && d > 0) { double sec = tp * d; /* Trakt's pause, the newer (another app, another device) */
-      if (sec > 5 && sec < d - 30) { video_seek(sec); char ft[32]; fmt_time(sec, ft, sizeof ft); snprintf(resumeMsg, sizeof resumeMsg, "%s%s", T("Resuming from "), ft); fprintf(stderr, "[trakt] resumed at Trakt's pause, %.0f %%\n", tp * 100); } return; } }
+      if (sec > 5 && sec < d - 30) { if (sec > 20 && rback > 0) sec = fmax(0.0, sec - rback); video_seek(sec); char ft[32]; fmt_time(sec, ft, sizeof ft); snprintf(resumeMsg, sizeof resumeMsg, "%s%s", T("Resuming from "), ft); fprintf(stderr, "[trakt] resumed at Trakt's pause, %.0f %%\n", tp * 100); } return; } }
   cJSON *l = lib_get(P.id); const cJSON *st = js_obj(l, "state"); if (!st) return;
   const char *svid = js_str(st, "video_id", "");
   if ((!strcmp(svid, P.vid) || (!episodic() && !*svid)) && js_num(st, "timeOffset", 0) > 5000) { double sec = js_num(st, "timeOffset", 0) / 1000, d = js_num(st, "duration", 0) / 1000;
-    if (!d || sec < d - 30) { video_seek(sec); char ft[32]; fmt_time(sec, ft, sizeof ft); snprintf(resumeMsg, sizeof resumeMsg, "%s%s", T("Resuming from "), ft); } } /* said as the picture comes up, not while it loads behind the art */
+    if (!d || sec < d - 30) { if (sec > 20 && rback > 0) sec = fmax(0.0, sec - rback); video_seek(sec); char ft[32]; fmt_time(sec, ft, sizeof ft); snprintf(resumeMsg, sizeof resumeMsg, "%s%s", T("Resuming from "), ft); } } /* said as the picture comes up, not while it loads behind the art */
 }
 
 /* ---- subtitles ---- */
@@ -2724,7 +2738,8 @@ static void prepare(const char *vid, double startAt, int keepSubs) {
   cJSON *meta = P.meta; P.meta = NULL; subs_free(P.cues, P.ncues); free(P.ext); free(P.adx); srcs_free(); cols_clear();
   char id[SB_ID]; snprintf(id, sizeof id, "%s", P.id); char name[256]; snprintf(name, sizeof name, "%s", P.name); char poster[512]; snprintf(poster, sizeof poster, "%s", P.poster); char bg[512]; snprintf(bg, sizeof bg, "%s", P.bg); char logo[512]; snprintf(logo, sizeof logo, "%s", P.logo); unsigned subReq = P.subReq, adxReq = P.adxReq;
   char v[SB_VID]; snprintf(v, sizeof v, "%s", vid && *vid ? vid : id);
-  sync_stop(0); memset(&P, 0, sizeof P); sub_reset(); P.subReq = subReq; P.adxReq = adxReq; P.open = 1; P.openedAt = now_(); P.seekT = -1; P.curAud = -1; snprintf(P.curSub, sizeof P.curSub, "off");
+  int aft = (again && vid && !strcmp(vid, P.vid)) ? P.autoFailTries : 0;
+  sync_stop(0); memset(&P, 0, sizeof P); P.autoFailTries = aft; sub_reset(); P.subReq = subReq; P.adxReq = adxReq; P.open = 1; P.openedAt = now_(); P.seekT = -1; P.curAud = -1; snprintf(P.curSub, sizeof P.curSub, "off");
   snprintf(P.type, sizeof P.type, "%s", type); snprintf(P.id, sizeof P.id, "%s", id); snprintf(P.vid, sizeof P.vid, "%s", v); if (aud_original_mode()) (void)tmdb_orig_lang(P.id); /* (Original audio: its language on its way while the film loads) */ snprintf(P.name, sizeof P.name, "%s", name); snprintf(P.poster, sizeof P.poster, "%s", poster); snprintf(P.bg, sizeof P.bg, "%s", bg); snprintf(P.logo, sizeof P.logo, "%s", logo);
   P.meta = meta; P.ext = keep; P.nExt = nkeep; P.adx = keepA; P.nAdx = nkeepA; P.startAt = startAt; aspect_load(); set_status("");
   if (!again) { const char *sp = js_str(show_pref(), "spd", NULL); float sr = sp ? (float)atof(sp) : (float)atof(store_get("playSpeed", "1")); plRate = (sr >= 0.5f && sr <= 2.0f) ? sr : 1.0f; }
@@ -3367,6 +3382,13 @@ void player_tick(float dt) {
       int waiting = (vs == VID_BUFFERING || vs == VID_LOADING) && !paused(); const char *why = p2p_wait_reason(waiting); /* one short reason under the ring once the wait is long */
       if (waiting && P.live && !strcmp(why, T("Waiting for the next pieces…"))) why = ""; /* mid-film the spinner says it alone */
       if (waiting && !P.failed) { if (strcmp(why, status)) set_status(why); } else if (vs == VID_PLAYING && status[0] && !P.failed) set_status(""); } }
+  if (P.failed && P.failAutoAt > 0) {
+    double rem = P.failAutoAt - now_();
+    if (rem <= 0) { P.failAutoAt = 0; P.autoFailTries++; try_next(); return; }
+    static int lastSec = -1; int sec = (int)ceil(rem);
+    if (sec != lastSec) { lastSec = sec; char n[8], s[440]; snprintf(n, sizeof n, "%d", sec); snprintf(s, sizeof s, "%s  ·  %s", P.failReason, T1("Trying next stream in {n} s…", "n", n)); set_status(s); }
+  }
+  if (P.live && !P.failed && P.liveT0 > 0 && now_() - P.liveT0 > 12.0) P.autoFailTries = 0;
   if (P.chapWant && P.sk.chapWait) { MkvChapter mc[64]; int n = mkv ? mkv_chapters(mkv, mc, 64) : 0; /* the file's chapters, once its head is read */
     if (n == 0 && !P.mp4Asked && (!mkv || mkv_state(mkv) == MKV_FALLBACK) && !strncmp(P.url, "http", 4) && !P.isHls && !P.isTrailer) { /* no MKV: an MP4's own chapters */
       P.chapWant = 0; P.mp4Asked = 1; mp4_chapters(P.url, on_mp4_chapters, NULL); }
@@ -3606,12 +3628,29 @@ static void draw_art(void) {
     if (bk < 1) gfx_opacity_pop(); }
   gfx_opacity_pop();
 }
-/* the subtitle style, read once while the settings stay as they are */
-typedef struct { unsigned ser; int px; uint32_t col, ol; float bo; } SubStyle;
+/* the subtitle style, read once while the settings and HDR state stay as they are */
+static int sub_hdr_active(void) {
+  if (!P.open || !P.live) return 0;
+  char vh[32] = "";
+  if (!video_hdr(vh, sizeof vh) || !vh[0] || !strcasecmp(vh, "none") || !strcasecmp(vh, "sdr")) return 0;
+  return 1;
+}
+static void sub_pixel_shift(float *dx, float *dy) {
+  *dx = 0; *dy = 0;
+  if (!P.open || !P.live || paused() || !strcmp(store_get("subsPixelShift", "true"), "false")) return;
+  static const float OX[8] = { 0, 2, 3, 2, 0, -2, -3, -2 };
+  static const float OY[8] = { 0, -1, 0, 2, 3, 2, 0, -1 };
+  int step = ((int)(now_() / 45.0)) & 7;
+  *dx = OX[step]; *dy = OY[step];
+}
+typedef struct { unsigned ser; int hdrOn; int px; uint32_t col, ol; float bo; } SubStyle;
 static const SubStyle *sub_style(void) {
-  static SubStyle st; if (st.ser == store_serial() && st.ser) return &st;
-  st.ser = store_serial(); st.px = (int)(38 * SUB_SIZES[size_idx()] / 100.0f + 0.5f); st.col = hexcol(store_get("subsColor", "#ffffff")); st.ol = hexcol(store_get("subsOutlineColor", "#000000")); st.bo = (float)atof(SUB_BGS[bg_idx()]);
-  { float k = atoi(SUB_BRIGHT[bright_idx()]) / 100.0f; st.col = col_dim(st.col, k); st.ol = col_dim(st.ol, k); asssubs_brightness(k); } /* (the brightness: plain, embedded and styled lines alike) */
+  static SubStyle st; int hdrOn = sub_hdr_active();
+  if (st.ser == store_serial() && st.ser && st.hdrOn == hdrOn) return &st;
+  st.ser = store_serial(); st.hdrOn = hdrOn; st.px = (int)(38 * SUB_SIZES[size_idx()] / 100.0f + 0.5f); st.col = hexcol(store_get("subsColor", "#ffffff")); st.ol = hexcol(store_get("subsOutlineColor", "#000000")); st.bo = (float)atof(SUB_BGS[bg_idx()]);
+  { float k = atoi(SUB_BRIGHT[bright_idx()]) / 100.0f;
+    if (hdrOn) { int hb = atoi(store_get("subsHdrBright", "75")); if (hb >= 40 && hb <= 100) k *= hb / 100.0f; }
+    st.col = col_dim(st.col, k); st.ol = col_dim(st.ol, k); asssubs_brightness(k); } /* (the brightness + HDR auto-dim: plain, embedded and styled lines alike) */
   return &st;
 }
 /* the cue list's index, made once per list: whether it runs in start order, and the latest end so far at each cue */
@@ -3631,6 +3670,7 @@ static int subw(void) { return subfont_w(600); } /* (the subtitles' weight in th
 static float subWNow, subWLast; /* the widest subtitle line drawn (this frame, the last): a phone fits them beside its tray */
 static void sub_draw_outlined(const char *s, float x, float y, int px, uint32_t col, uint32_t ol, int al);
 static void draw_mkv_line(const MkvLine *l, float bx, float by, int px, uint32_t col, uint32_t ol, float bo, int align) {
+  float sdx = 0, sdy = 0; sub_pixel_shift(&sdx, &sdy); bx += sdx; by += sdy;
   float lh = px * 1.35f; char buf[1024]; snprintf(buf, sizeof buf, "%s", l->t); char *lp[12]; int n = 0; for (char *c = strtok(buf, "\n"); c && n < 12; c = strtok(NULL, "\n")) lp[n++] = c;
   int an = l->an ? l->an : 2; float y = an >= 7 ? by : an >= 4 ? by - n * lh / 2 : by - n * lh; /* numpad: 7-9 hang from the point, 1-3 stand on it */
   if (l->color) col = 0xff000000u | (l->color & 0xffffff); /* a sign keeps its own colour */
@@ -3665,8 +3705,9 @@ static void sub_draw_outlined(const char *s, float x, float y, int px, uint32_t 
   text_draw(s, x, y, px, subw(), col, 0, 0, al);
 }
 static void sub_lines_draw(char **lp, int lines, float mw, float y, int px, uint32_t col, uint32_t ol, float bo) {
+  float sdx = 0, sdy = 0; sub_pixel_shift(&sdx, &sdy); y += sdy;
   float lh = px * 1.35f; int al = sub_align();
-  float bx = al == ALIGN_LEFT ? 100.0f : al == ALIGN_RIGHT ? SB_W - 100.0f : SB_W / 2.0f;
+  float bx = (al == ALIGN_LEFT ? 100.0f : al == ALIGN_RIGHT ? SB_W - 100.0f : SB_W / 2.0f) + sdx;
   float x0 = al == ALIGN_CENTER ? bx - mw / 2 : al == ALIGN_RIGHT ? bx - mw : bx;
   if (bo > 0) gfx_rrect(x0 - 16, y - 2, mw + 32, lines * lh + 4, 8, BLACK_A((int)(bo * 255))); /* one box around the lines, as the page's span */
   for (int i = 0; i < lines; i++) {
@@ -4655,7 +4696,7 @@ int  player_marks(double *s, double *e, int max) { int n = 0; if (!P.skipsOk) re
   double d = dur(); for (int i = 0; i < 3 && n < max; i++) if (g[i].has && g[i].e > g[i].s) { s[n] = g[i].s; e[n++] = g[i].e > 0 ? g[i].e : d; } return n; }
 int  player_failed(void) { return P.open && P.failed; }
 int  player_credits_now(void) { return P.open && P.live && !P.isTrailer && !live_title() && P.id[0] && at_credits(); } /* (the phone's marks at the credits) */
-void player_try_next(void) { if (P.open && (P.failed || !P.live) && P.canNext) try_next(); }
+void player_try_next(void) { if (P.open && (P.failed || !P.live) && P.canNext) { P.failAutoAt = 0; try_next(); } }
 /* the stream's specs from the info chips: resolution (bold), HDR and sound format, size (not the language ones) */
 int  player_specs(const char **t, const char **icon, int *bold, int max) { int n = 0; for (int i = 0; i < P.nchip && n < max; i++) { if (P.chip[i].sep || !P.chip[i].t[0]) continue; t[n] = P.chip[i].t; icon[n] = P.chip[i].icon; bold[n++] = P.chip[i].bold; } return n; } /* with the sound and subtitles on (their icon says which) */
 const char *player_title_type(void) { return P.type; }
@@ -4897,7 +4938,7 @@ void player_src_pick(int i) { src_choose(i); } /* a tray or the delay card is up
 void player_back(void) { player_key(K_BACK, 1); player_key(K_BACK, 0); }
 #endif
 
-/* Stats for nerds: what plays and how, a few short lines (n of them filled) */
+/* Stats for nerds: what plays and how, live stream diagnostics (n of them filled) */
 int player_nerd_lines(char (*out)[120], int max) {
   if (!P.open || max < 1) return 0; int n = 0; double t = video_time(), d = dur(), buf = video_buffered_end() - t;
   const char *st = P.closing ? "closing" : !P.started ? "starting" : paused() ? "paused" : video_state() == VID_PLAYING ? "playing" : "waiting";
@@ -4907,14 +4948,40 @@ int player_nerd_lines(char (*out)[120], int max) {
   if (n < max) { VidTrack a[16]; int na = aud_list(a, 16); const VidTrack *c = P.curAud >= 0 && P.curAud < na ? &a[P.curAud] : NULL; char ch[16] = "";
     if (c && c->channels > 0) snprintf(ch, sizeof ch, " · %d ch", c->channels);
     MkvAudio ma[16]; int m = P.dts.conv && mkv ? mkv_audio_tracks(mkv, ma, 16) : 0; const MkvAudio *o = NULL; for (int i = 0; i < m; i++) if (ma[i].n == P.dts.convOrd) o = &ma[i]; if (!o && P.dts.convOrd >= 0 && P.dts.convOrd < m) o = &ma[P.dts.convOrd];
-    if (P.dts.conv && o) { /* converted here: the file's own sound, then what the TV gets ("DTS 7.1 → AC3 5.1") */
+    if (P.dts.conv && o) {
       const char *k = o->codec, *nm = !strncmp(k, "A_DTS", 5) ? "DTS" : !strncmp(k, "A_TRUEHD", 8) ? "TrueHD" : !strncmp(k, "A_EAC3", 6) ? "E-AC3" : !strncmp(k, "A_AC3", 5) ? "AC3" : !strncmp(k, "A_AAC", 5) ? "AAC" : !strncmp(k, "A_OPUS", 6) ? "Opus" : !strncmp(k, "A_FLAC", 6) ? "FLAC" : k + (strncmp(k, "A_", 2) ? 0 : 2);
       char oc[8] = ""; if (o->channels >= 3) snprintf(oc, sizeof oc, " %d.1", o->channels - 1); else if (o->channels > 0) snprintf(oc, sizeof oc, " %d.0", o->channels);
       snprintf(out[n++], 120, "audio  %s%s \xe2\x86\x92 %s", nm, oc, P.dts.outDesc[0] ? P.dts.outDesc : "AC3"); }
     else snprintf(out[n++], 120, "audio  %s%s", c && c->codec[0] ? c->codec : "not reported yet", ch); }
-  if (n < max) snprintf(out[n++], 120, "buffer  %.0f s ahead  ·  %s", buf > 0 ? buf : 0, P.isP2p ? "torrent" : P.isHls ? "HLS" : "direct");
+  const char *rUrl = P.relay[0] && !P.relayOff ? P.relay : (!strncmp(P.url, "http://127.0.0.1:", 17) && strstr(P.url, "/s/")) ? P.url : NULL;
+  double rMbps = 0; long long rBytes = 0; int rRes = 0, rSt = 0; int hasRelay = rUrl && hproxy_stats(rUrl, &rMbps, &rBytes, &rRes, &rSt);
+  if (n < max) {
+    const char *path = P.dts.conv ? "Converted HLS" : P.isP2p ? "Torrent P2P" : hasRelay ? "Local relay" : P.isHls ? "HLS" : "Direct HTTP";
+    char extra[64] = "";
+    if (hasRelay && rSt && rRes) snprintf(extra, sizeof extra, " · HTTP %d · %d resume%s", rSt, rRes, rRes == 1 ? "" : "s");
+    else if (hasRelay && rSt) snprintf(extra, sizeof extra, " · HTTP %d", rSt);
+    else if (hasRelay && rRes) snprintf(extra, sizeof extra, " · %d resume%s", rRes, rRes == 1 ? "" : "s");
+    else if (P.httpSt >= 200) snprintf(extra, sizeof extra, " · HTTP %d", P.httpSt);
+    snprintf(out[n++], 120, "path  %s%s", path, extra);
+  }
+  if (n < max && (hasRelay || (d > 60 && (P.size > 0 || P.st.size > 0)))) {
+    double fbytes = P.size > 0 ? P.size : P.st.size;
+    double avgMbps = (d > 60 && fbytes > 0) ? (fbytes * 8.0 / d / 1e6) : 0;
+    char l1[40] = "", l2[40] = "", l3[32] = "";
+    if (hasRelay && rMbps >= 0.05) snprintf(l1, sizeof l1, "%.1f Mbps live", rMbps);
+    if (avgMbps >= 0.1) snprintf(l2, sizeof l2, "%s%.1f Mbps avg", l1[0] ? " · " : "", avgMbps);
+    if (hasRelay && rBytes >= (1 << 20)) snprintf(l3, sizeof l3, "%s%lld MB", (l1[0] || l2[0]) ? " · " : "", rBytes >> 20);
+    if (l1[0] || l2[0] || l3[0]) snprintf(out[n++], 120, "stream  %s%s%s", l1, l2, l3);
+  }
+  if (n < max) snprintf(out[n++], 120, "buffer  %.0f s ahead  ·  %d stall%s", buf > 0 ? buf : 0, P.stalls, P.stalls == 1 ? "" : "s");
   if (n < max && P.isP2p) { char pl[96]; if (p2p_peer_line(pl, sizeof pl)) snprintf(out[n++], 120, "p2p  %s", pl); }
-  if (n < max) { double am = asssubs_render_ms(); if (asssubs_on()) snprintf(out[n++], 120, "subtitles  styled, %.0f ms a render", am); else if (P.curSub[0]) snprintf(out[n++], 120, "subtitles  plain"); }
+  if (n < max) {
+    char oc[40] = "";
+    if (sub_hdr_active()) { int hb = atoi(store_get("subsHdrBright", "75")); if (hb < 100) snprintf(oc, sizeof oc, " · HDR %d%%", hb); }
+    double am = asssubs_render_ms();
+    if (asssubs_on()) snprintf(out[n++], 120, "subtitles  styled, %.0f ms%s", am, oc);
+    else if (P.curSub[0] && strcmp(P.curSub, "off")) snprintf(out[n++], 120, "subtitles  plain%s", oc);
+  }
   return n;
 }
 

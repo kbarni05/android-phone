@@ -1,5 +1,14 @@
 # Changelog (recent releases)
 
+## v1.2.63
+- **Smart Auto-Failover (`autoTryNext`):** Fatal stream errors now display a 3-second countdown and automatically jump to the next best stream (tap to switch immediately, configurable in Settings → Playback).
+- **MKV Header Peek in Stream Picker:** Long-pressing any stream card automatically inspects its actual embedded video codec/Dolby Vision profile, audio tracks (language, codec, channels) and subtitle languages inside the action sheet.
+- **TV ↔ Phone 1-Click Handoff:** Encrypted Cloud Sync carries your active playback handoff across devices — Home displays a 1-tap **Continue from TV** banner above Continue Watching, and the player tools include **Send to another device**.
+- **Addon Speed & Health Monitor:** Added **Test all addons** in Settings → Addons to ping all enabled addons concurrently with live latency, success rate, HTTP status and circuit-breaker badges; fixed `ah_slot()` overflow eviction bug.
+- **AMOLED / OLED Care:** Added **Subtitle pixel shift** and automatic **HDR subtitle brightness** dimming in Settings → Night & Comfort (with proper HDR cache invalidation in `sub_style()`).
+- **Live Stream Diagnostics (Stats for nerds):** Added a compact translucent diagnostics HUD in the phone player (toggleable in player tools & Settings → About) showing live relay throughput, film average bitrate, active path, resume count, buffer ahead and stall count.
+- **QoL & proactive bugfixes:** Added **Resume rewind buffer** (`0 / 3 / 5 / 10 s`), persistent stream sort mode (`streamsSortMode`), deduplicated `seekLongStep` & synced all new keys in `setsync.c`, reset relay stats on slot reuse, and updated Hungarian localization (`0 missing`).
+
 ## v1.2.62
 - **Stream stability & relay hardening (big fix):**
   - **Transparent mid-stream resume in relay:** if a debrid/CDN/proxy drops a connection mid-stream while playing or paused, the local relay seamlessly reconnects upstream at the exact byte offset (`Range: bytes=<at>-<end>`) without closing the player's socket.

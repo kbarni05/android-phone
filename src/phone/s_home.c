@@ -24,6 +24,8 @@
 float ph_live_row(float y, Scroll *s, int rowIdx, HitFn focus, int focusedIdx); const Item *ph_live_band_item(int i); int ph_live_band(const Item **items);
 
 #include "core/homeslots.h"
+#include "core/setsync.h"
+#include "screens/player.h"
 #include "core/store.h"
 #define MAXR 128 /* every catalog its row, as the TV's board (40 left the rest of an account with many addons out) */
 typedef struct { CatalogDef def; ItemList list; int got, asked; Scroll s; int retries; double retryAt; int skipAt, skipAlt, more, paging; double pageAt; } HRow; /* skipAt..pageAt: the catalog's further pages, asked as the row is scrolled near its end (as the TVs') */ /* retryAt: no answer, asked again then (8, 20, 45 s) */
@@ -38,6 +40,25 @@ static struct { Item it[NFEAT]; int n, load, gotM, gotS; ItemList m, sr; Scroll 
    once, never loaded again as it comes in (the pages' many posters would have pushed it out of the budget) */
 static char keepUrl[600]; static int keepW, keepH, keepFit = 1;
 void ph_home_keep(void) { if (keepUrl[0] && keepW > 0) img_get_shaped(keepUrl, keepW, keepH, 0, keepFit); }
+static void home_handoff_go(int a, int b) { (void)a; (void)b; SyncHandoff hf; if (setsync_handoff_get(&hf)) { setsync_handoff_dismiss(); pplat_haptic_k(HK_POP, 0.8f); player_cast_best(hf.type, hf.id, hf.vid, hf.pos); } }
+static void home_handoff_dis(int a, int b) { (void)a; (void)b; setsync_handoff_dismiss(); pplat_haptic_k(HK_TICK, 0.6f); }
+static float home_handoff_draw(float y) {
+  SyncHandoff hf;
+  if (!setsync_handoff_get(&hf)) return 0;
+  float bx = PAD, bw = SB_W - 2 * PAD, bh = 104.0f;
+  int mm = (int)hf.pos / 60, ss = (int)hf.pos % 60;
+  char sub[200]; snprintf(sub, sizeof sub, "%s  \xc2\xb7  %d:%02d", hf.title[0] ? hf.title : hf.id, mm, ss);
+  gfx_rrect_v(bx, y, bw, bh, 26, col_alpha(ACC, 0.24f), col_alpha(ACC, 0.10f));
+  gfx_ring(bx, y, bw, bh, 26, 1.4f, col_alpha(ACC2, 0.78f));
+  gfx_circle(bx + 44, y + bh / 2, 24, ACC | 0xff000000u);
+  icon_draw("play", bx + 44 - 13, y + bh / 2 - 13, 26, ACC_FG);
+  text_draw(hf.fromPhone ? T("Continue from Phone") : T("Continue from TV"), bx + 84, y + 20, F_SMALL, 800, ACC2, 0.2f, bw - 160, ALIGN_START);
+  text_draw(sub, bx + 84, y + 54, F_BODY - 1, 700, TXT, 0, bw - 160, ALIGN_START);
+  icon_draw("close", bx + bw - 56, y + bh / 2 - 14, 28, WHITE_A(170));
+  hit_act(bx, y, bw - 74, bh, home_handoff_go, 0, 0);
+  hit_act(bx + bw - 74, y, 74, bh, home_handoff_dis, 0, 0);
+  return bh + 22.0f;
+}
 static int feat_keep(const Item *it) { return it->id[0] && (it->background[0] || it->poster[0]); }
 static void feat_from_rows(Board *b) { /* the spotlight from Home's own catalogs: the first titles of its rows, in turn */
   if (F.n) return; int at[MAXR] = { 0 }, any = 1;
@@ -615,6 +636,7 @@ static void draw(void) {
     { static int fWas; if (fWas != b->filter) { fWas = b->filter; feat_switch(); } } /* (another choice: the spotlight's titles taken again, of that kind) */
     if (!F.n && (ready >= 2 || (total && ready == total))) feat_from_rows(b); y += feat_draw(y) + 24; } /* the spotlight across the top, from the first rows that came */
   float sk = b->sw.on ? ease_apply(EASE_OUT, timer_x(&b->sw)) : 1; gfx_opacity_push((0.3f + 0.7f * in) * (0.2f + 0.8f * sk)); gfx_offset_push(110 * b->swDir * (1 - sk), 0);
+  if (b == &B[0]) y += home_handoff_draw(y);
   if (b->ordKey != lay_key()) home_order(b); /* (the order changed: Settings, another device, a switch of profile) */
   int waiting = 0;
   for (int oi = 0; oi < b->nord; oi++) { int o = b->ord[oi];

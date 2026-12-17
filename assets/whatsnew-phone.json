@@ -1,10 +1,15 @@
 {
-  "version": "1.2.62",
+  "version": "1.2.63",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Stream Stability & Relay Hardening",
-      "text": "The stream relay now forces HTTP/1.1 with shared TLS sessions, 256 KB buffers and transparent mid-stream byte-range resume, so large streams and paused playback survive CDN drops seamlessly. Fixed truncated long redirect headers, false rejections on text/plain MKVs, LAN loopback port rewriting, early-end retry leaks, startup connection storms, and added diagnostic error tags."
+      "title": "Auto-Failover, MKV Track Peek & TV Handoff",
+      "text": "Fatal stream errors now auto-switch to the next best stream after 3 seconds. Long-press any stream to inspect its actual embedded video/DV, audio and subtitle tracks before playing, and pick up playback between your TV and phone in 1 tap via encrypted Cloud Sync."
+    },
+    {
+      "icon": "st_update",
+      "title": "Addon Speed Test, OLED Care & Live Diagnostics",
+      "text": "Test all addons live in Settings → Addons, enable AMOLED subtitle pixel shift & HDR subtitle brightness dimming in Night & Comfort, toggle live Stats for nerds in the player tools, plus resume rewind buffer, persistent stream sort, and full Hungarian localization."
     },
     "And much more."
   ],
