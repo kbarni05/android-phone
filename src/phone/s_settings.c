@@ -1134,14 +1134,18 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       static const Opt UIT[] = { { "90", "Small (90%)" }, { "100", "Comfortable (100%)" }, { "110", "Large (110%)" }, { "120", "Extra large (120%)" } };
       y += head(y, T("Motion")); grp(y, 1);
       ch_row(y, T("Animations"), T("Full, a calmer pace, faster, or off"), "uiMotion", MO, N(MO), "full"); y = grp_end();
-      y += head(y, T("Look")); grp(y, 5);
+      y += head(y, T("Look")); grp(y, 4);
       ch_row(y, T("Glass"), T("Solid panes are clearer and easier on older phones"), "uiGlass", GL, N(GL), "glass"); y += RH;
+      { static const Opt MG[] = { { "off", "Off" }, { "subtle", "Subtle" }, { "aurora", "Aurora" }, { "vivid", "Vivid" } };
+        ch_row(y, T("Menu background glow"), T("Animated colour aurora behind Settings and Search (separate from player light)"), "menuGlow", MG, N(MG), "aurora"); y += RH; }
+      ch_row(y, T("UI scale"), NULL, "uiScale", UIS, N(UIS), "100"); y += RH;
+      ch_row(y, T("Text size"), NULL, "uiTextSize", UIT, N(UIT), "100"); y = grp_end();
+      y += head(y, T("Player ambient light")); grp(y, 2);
       { static const Opt AG[] = { { "off", "Off" }, { "subtle", "Subtle" }, { "cinema", "Cinema" }, { "vivid", "Vivid" }, { "warm", "Warm Bias" } };
         static const Opt AS[] = { { "calm", "Calm" }, { "balanced", "Balanced" }, { "dynamic", "Dynamic" } };
         ch_row(y, T("Ambient cinema glow"), T("Real-time cinema ambient light along letterbox and pillarbox bars"), "ambientGlow", AG, N(AG), "cinema"); y += RH;
         ch_row(y, T("Ambient reactivity"), T("How quickly ambient light follows scene colour changes"), "ambientSpeed", AS, N(AS), "balanced"); y += RH; }
-      ch_row(y, T("UI scale"), NULL, "uiScale", UIS, N(UIS), "100"); y += RH;
-      ch_row(y, T("Text size"), NULL, "uiTextSize", UIT, N(UIT), "100"); y = grp_end();
+      y = grp_end();
       break; }
     case P_LANG: title = T("Language"); { int keyRow = !tmdb_builtin();
       { const char *cur = store_get("uiLang", "auto"); int n = i18n_lang_count(); if (n > 39) n = 39; /* every language at once, the one in use ticked: a tap picks it */
@@ -1204,7 +1208,8 @@ static void s_draw(void) {
     gfx_offset_pop(); phGhost = 0; phGhostGlass = 0; S.page = was; hit_trim(hn);
     gfx_rect(0, 0, SB_W, SB_H, BLACK_A((int)(40 * (1 - sbX / SB_W)))); /* (a light shade only: no brightness jump as it lands) */ gfx_rect(sbX, 0, SB_W, SB_H, PAGE | 0xff000000u); { void app_ambient_at(float dx); gfx_clip_push(sbX, 0, SB_W, SB_H); app_ambient_at(sbX); gfx_clip_pop(); } gfx_offset_push(sbX, 0); } /* the page being swiped away keeps its glows (they go with it) */
   gfx_offset_push(dir * 90 * (1 - pa.v), 0); gfx_opacity_push(0.2f + 0.8f * pa.v);
-  { static int slid; int slide = under || pa.v < 0.999f || sbX > 0.5f; float app_ambient_k(void); float ak = app_ambient_k(); ph_glass_grab_page(slide || slid || (ak > 0.001f && ak < 0.999f)); slid = slide; } /* (and while its glows fade in, coming from Home: the cards follow the fade, never brighten in steps) */ /* (the frame after a slide grabbed fresh too: the copy made during it held the list under the page, white cards for 0.25 s) */ /* (the page under the cards, for their glass: kept while it is only the page's glows, fresh while a page slides) */
+  { static int slid; static char lastMg[16]; const char *curMg = store_get("menuGlow", "aurora"); int mgCh = strcmp(lastMg, curMg) != 0; if (mgCh) snprintf(lastMg, sizeof lastMg, "%s", curMg);
+    int slide = under || pa.v < 0.999f || sbX > 0.5f; float app_ambient_k(void); float ak = app_ambient_k(); ph_glass_grab_page(slide || slid || mgCh || (ak > 0.001f && ak < 0.999f)); slid = slide || mgCh; } /* (and while its glows fade in, coming from Home: the cards follow the fade, never brighten in steps) */ /* (the frame after a slide grabbed fresh too: the copy made during it held the list under the page, white cards for 0.25 s) */ /* (the page under the cards, for their glass: kept while it is only the page's glows, fresh while a page slides) */
   float y = INS_T + 150 - v->pos; const char *title = T("Settings");
   subPrevOn = 0; phone_col_push(1100); y = page_body(S.page, y, &title);
   if (subPrevOn) { float ph = (SB_W - 2 * PAD) * 9 / 16, pin = INS_T + 96; sub_preview_draw(ph < SB_H * 0.42f && subPrevY < pin ? pin : subPrevY); } /* (Subtitles: its preview pinned under the bar while the rows under it scroll, where it is short enough to) */
