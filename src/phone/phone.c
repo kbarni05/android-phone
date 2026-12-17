@@ -294,7 +294,7 @@ float sheet_panel(float h, float a) {
   return y;
 }
 /* a list of choices */
-#define CH_MAX 72 /* (a list of every language: 60 and more; it scrolls) */
+#define CH_MAX 160 /* (languages, catalogs, addons: scrollable list) */
 static struct { char title[128]; char l[CH_MAX][128]; int n, cur, wt[CH_MAX], first; void (*pick)(int); Scroll v; } CH; /* wt: a row's own weight (a font's name in that font), 0 the list's */
 static void ch_act(int i, int b) { (void)b; ph_sheet_close(); if (CH.pick) CH.pick(i); }
 static void ch_draw(float a) {
