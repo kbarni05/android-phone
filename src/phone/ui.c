@@ -123,14 +123,19 @@ float chip(float x, float y, const char *label, int on, HitFn act, int a, int b)
 
 void spinner(float cx, float cy, float r) {
   if (r <= 0.5f) return;
+  float mf = motion_factor(), tm = mf <= 0.0001f ? 0.0f : (float)app_now() / mf;
   float th = fmaxf(2.0f, r * 0.26f);
-  gfx_ring(cx - r, cy - r, 2 * r, 2 * r, r, th, WHITE_A(34));
-  float ph = fmodf((float)app_now() / 1.05f, 1.0f) * 6.2832f;
+  float ph = fmodf(tm / 1.05f, 1.0f) * 6.2832f, pulse = 0.5f + 0.5f * sinf(ph);
+  gfx_ring(cx - r, cy - r, 2 * r, 2 * r, r, th, WHITE_A(32 + (int)(8 * pulse)));
   int n = (int)(r * 1.5f); if (n < 14) n = 14; if (n > 36) n = 36;
   float span = 2.35f, rr = r - th * 0.5f, rad = fmaxf(1.2f, th * 0.50f);
+  float ah = ph + span * 0.5f, hx = cx + cosf(ah) * rr, hy = cy + sinf(ah) * rr;
+  gfx_circle(hx, hy, rad * 4.6f, col_alpha(ACC2 | 0xff000000u, 0.055f + 0.030f * pulse));
+  gfx_circle(hx, hy, rad * 2.7f, col_alpha(ACC2 | 0xff000000u, 0.120f + 0.050f * pulse));
   for (int i = 0; i < n; i++) { float u = (float)i / (float)(n - 1), an = ph - span * 0.5f + span * u;
-    gfx_circle(cx + cosf(an) * rr, cy + sinf(an) * rr, rad * (0.55f + 0.55f * u), col_alpha(ACC2 | 0xff000000u, 0.06f + 0.90f * u * u)); }
-  float ah = ph + span * 0.5f; gfx_circle(cx + cosf(ah) * rr, cy + sinf(ah) * rr, rad * 1.12f, WHITE_A(244));
+    gfx_circle(cx + cosf(an) * rr, cy + sinf(an) * rr, rad * (0.50f + 0.60f * u), col_alpha(ACC2 | 0xff000000u, 0.06f + 0.90f * u * u)); }
+  { float an = ph - span * 0.5f - 0.32f; gfx_circle(cx + cosf(an) * rr, cy + sinf(an) * rr, rad * 0.55f, col_alpha(ACC2 | 0xff000000u, 0.28f + 0.18f * pulse)); }
+  gfx_circle(hx, hy, rad * 1.12f, WHITE_A((int)(236 + 18 * pulse)));
 }
 
 void text_backspace(char *s) { size_t l = strlen(s); while (l && (s[l - 1] & 0xc0) == 0x80) l--; if (l) l--; s[l] = 0; }

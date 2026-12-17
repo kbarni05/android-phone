@@ -1,15 +1,10 @@
 {
-  "version": "1.2.60",
+  "version": "1.2.61",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Streams No Longer Exit to the Title Page (Big Fix)",
-      "text": "A stream that ended prematurely (an AIOStreams/debrid proxy error or limit page, a cut connection, an empty or HTML answer) was treated as the end of the film and closed the player back to the details page. The player now detects an early end, shows Reconnecting… and reloads the same stream at the last position; if it still fails, the error screen stays up instead of exiting."
-    },
-    {
-      "icon": "ph_spark",
-      "title": "Proxy Error Pages & Relay QoL",
-      "text": "The relay now detects HTML/JSON/zero-length answers where video should be and reports an error to the player instead of passing the error page as a video. Long file names keep their extension in the relay address."
+      "title": "Loading Animation Polish",
+      "text": "The loading motions are richer and smoother: breathing accent/violet glows behind the title, a layered loading rail with glowing beating head and trailing spark, a moving gleam on the preview progress bar, and spinners with a glowing head halo, animated ring and trailing spark. The phone spinner now respects the Animations setting too."
     },
     "And much more."
   ],
