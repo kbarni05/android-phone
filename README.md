@@ -11,7 +11,7 @@
 <p align="center">A native app for Stremio addons, written in C — extended with end-to-end encrypted cloud sync, smart stream filters, Parents Guide 2.0, Profiles 2.0, HTTP/2 + ETag caching, and a redesigned Settings experience.</p>
 
 <p align="center">
-  <a href="https://github.com/kbarni05/android-phone/releases/latest"><strong>Latest Release (v1.2.19)</strong></a>
+  <a href="https://github.com/kbarni05/android-phone/releases/latest"><strong>Latest Release (v1.2.55)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://kbarni05.github.io/webos/sync.html"><strong>Cloud Sync Setup Wizard</strong></a>
   &nbsp;·&nbsp;
@@ -33,7 +33,13 @@ Android **7.0 or later** (`arm64-v8a`).
 
 ---
 
-## Highlights & Enhancements in This Fork (`v1.2.19`)
+## Highlights & Enhancements in This Fork (`v1.2.55`)
+
+### Latest upgrades (v1.2.48 – v1.2.55)
+- **Title pages & typography:** unified detail design with age certification, pre-play Parents Guide / profanity pills, editorial Source Sans 3 default (IBM Plex Sans, Open Sans & Inter selectable live), larger 29 px medium synopsis and 26 px episode story cards, character roles on cast portraits, and clean title/Explore skeletons.
+- **Home, Explore & trailers:** catalog-first Explore sheet with direct catalog rail, independent Aurora menu backdrop, reworked Cinema Ambient Light on TV, background-trailer quality/fallback ladder, and UI-language trailers with subtitle fallback.
+- **Loading experience:** breathing ORIGIN start screen with glass rail and live status lines, clearer two-line player loading screen, tapered arc spinners across the phone UI, and comet-style skeleton shimmer that respects the Animations setting.
+- **Reliability & polish:** entity-safe names (`D&apos;` → `D'`), automatic cast deduplication, Kids profile settings lock, missing Hungarian strings translated (including connection test labels), and a CI check for translation coverage and release metadata.
 
 ### Redesigned Settings & Display
 - **4-group intuitive Settings menu:** Organized into **Watch**, **Customize**, **Sync & Account**, and **Support** with live right-aligned value summaries on the main list and clear section headers inside every page.
@@ -91,6 +97,7 @@ Android 7.0 or later (`arm64-v8a`). [More](docs/compatibility.md).
 - Glass styling inspired by [liquid-glass-react](https://github.com/rdev/liquid-glass-react) by rdev.
 - Torrents: modified [Nuvio Engine](https://github.com/NuvioMedia/nuvio-engine) (GPL-3.0).
 - Video: libVLC (LGPL-2.1+). Downloads: Gopeed HTTP downloader (GPL-3.0). Country flags: [Twemoji](https://github.com/jdecked/twemoji) (CC-BY 4.0).
+- UI fonts: Source Sans 3, IBM Plex Sans, Open Sans and Inter under the SIL Open Font License 1.1; see [assets/fonts/README.txt](assets/fonts/README.txt).
 
 ## Licence
 GPL-3.0, see [LICENSE](LICENSE). Third-party components and licences: [third_party/licenses/README.txt](third_party/licenses/README.txt).

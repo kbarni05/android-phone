@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Check Hungarian i18n coverage and JSON files
+        run: python tools/check_i18n.py
+      - name: Validate release metadata
+        run: |
+          python - <<'PY'
+          import json, re, sys
+          news = json.load(open('assets/whatsnew-phone.json', encoding='utf-8-sig'))
+          gradle = open('android-phone/app/build.gradle', encoding='utf-8').read()
+          m = re.search(r"versionName\s+'([^']+)'", gradle)
+          assert m and m.group(1) == news.get('version'), (m.group(1) if m else None, news.get('version'))
+          print('version', news.get('version'), 'ok')
+          PY
