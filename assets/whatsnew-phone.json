@@ -1,10 +1,10 @@
 {
-  "version": "1.2.61",
+  "version": "1.2.62",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Loading Animation Polish",
-      "text": "The loading motions are richer and smoother: breathing accent/violet glows behind the title, a layered loading rail with glowing beating head and trailing spark, a moving gleam on the preview progress bar, and spinners with a glowing head halo, animated ring and trailing spark. The phone spinner now respects the Animations setting too."
+      "title": "Stream Stability & Relay Hardening",
+      "text": "The stream relay now forces HTTP/1.1 with shared TLS sessions, 256 KB buffers and transparent mid-stream byte-range resume, so large streams and paused playback survive CDN drops seamlessly. Fixed truncated long redirect headers, false rejections on text/plain MKVs, LAN loopback port rewriting, early-end retry leaks, startup connection storms, and added diagnostic error tags."
     },
     "And much more."
   ],

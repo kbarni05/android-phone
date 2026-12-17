@@ -1,5 +1,12 @@
 # Changelog (recent releases)
 
+## v1.2.62
+- **Stream stability & relay hardening (big fix):**
+  - **Transparent mid-stream resume in relay:** if a debrid/CDN/proxy drops a connection mid-stream while playing or paused, the local relay seamlessly reconnects upstream at the exact byte offset (`Range: bytes=<at>-<end>`) without closing the player's socket.
+  - **HTTP/1.1 + 256 KB buffers + shared TLS sessions in relay:** eliminates HTTP/2 `RST_STREAM`/`GOAWAY` mid-stream disconnects on large remuxes, prevents `LOW_SPEED_TIME` from killing paused streams after 60 s, and cancels abandoned upstream requests immediately.
+  - **Redirect & MIME fixes:** raised header line limit from 1 KB to 4 KB so long signed redirect URLs (AIOStreams/TorBox/CDN) are never truncated; `text/plain` responses are magic-byte sniffed before rejecting; LAN loopback rewriting preserves the stream's own port (`127.0.0.1:11470` → `<lan-host>:11470`).
+  - **Player reconnect & startup contention fixes:** fixed `earlyEnd` state leaking across reloads, 45 s healthy-playback retry budget reset, delayed seek-preview startup until playback is live (with capped 4K fetcher threads), and added concise diagnostic tags (`[HTTP 429]`, `[EOF]`) on final stream failure.
+
 ## v1.2.61
 - **Loading animation polish:** richer, smoother loading motions across the app:
   - Player loading screen: two soft accent/violet glows now breathe behind the title/logo while a stream loads, together with the breathing logo and layered loading rail.
