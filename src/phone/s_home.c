@@ -197,25 +197,28 @@ static void hero_act(int a, int b2) { (void)b2; Board *b = me(); const Item *it 
   else if (a == 2) { lib_toggle(it); toast(lib_has(it->id) ? T("Added to Library") : T("Removed from Library"), 1600, NULL); app_refresh_boards(); }
   else { b->fr = -3; b->fi = 0; app_open_item(it); } }
 static void filter_act(int a, int b2) { (void)b2; Board *b = me(); int nf = b->filter == a ? 0 : a; b->swDir = nf > b->filter ? 1 : -1; b->filter = nf; timer_start(&b->sw, 0.34f); } /* the rows slide in from the chip's side */
-/* ---- Liquid Glass Catalog Explorer Sheet (Categories / See all): Type pills + Catalog/Addon switcher + Genre/Extra chips + paginated grid ---- */
+/* ---- Liquid Glass Catalog Explorer Sheet (Explore / See all): Type pills + Direct Catalog Rail + Addon Directory + paginated grid ---- */
 #define EX_CAT_MAX 128
 #define EX_ADD_MAX 32
 static struct {
-  int open, pickCat, loading, more, paging, skipAt, wide;
+  int open, pickCat, loading, more, paging, skipAt, wide, catScrollSnap;
   unsigned gen;
   char types[16][16]; int nTypes, typeIdx;
   CatalogDef cats[EX_CAT_MAX]; char catAdd[EX_CAT_MAX][64]; int nCats, catIdx;
   char addNames[EX_ADD_MAX][64]; int addCnt[EX_ADD_MAX], nAdd, addIdx;
-  char exNames[2][32]; int exReq[2], nEx;
-  char exOpts[2][128][64]; int nExOpts[2], exIdx[2]; /* -1 = All (when not required) */
   ItemList items;
-  Scroll v, sType, sAdd, sEx0, sEx1, sCatList;
+  Scroll v, sType, sCatRail, sAdd, sCatList;
 } EX;
 static const char *ex_type_label(const char *t) {
   if (!strcmp(t, "movie")) return T("Movies");
   if (!strcmp(t, "series")) return T("Series");
   if (!strcmp(t, "anime")) return T("Anime");
   return t;
+}
+static int ex_cat_dup(int ci) {
+  if (ci < 0 || ci >= EX.nCats) return 0;
+  for (int i = 0; i < EX.nCats; i++) if (i != ci && !strcasecmp(EX.cats[i].title, EX.cats[ci].title)) return 1;
+  return 0;
 }
 static void ex_load_grid(void);
 static void ex_on_page(ItemList *l, int more, void *ud) {
@@ -249,16 +252,6 @@ static void ex_on_grid(ItemList *l, int cached, void *ud) {
   int ln = 0; for (int i = 0; i < EX.items.n; i++) if (EX.items.items[i].shape == 1) ln++;
   if (EX.items.n > 0 && ln * 2 > EX.items.n) EX.wide = 1;
 }
-static void ex_sync_extras(void) {
-  EX.nEx = 0; EX.exIdx[0] = EX.exIdx[1] = -1;
-  memset(&EX.sEx0, 0, sizeof EX.sEx0); memset(&EX.sEx1, 0, sizeof EX.sEx1);
-  if (EX.catIdx < 0 || EX.catIdx >= EX.nCats) return;
-  EX.nEx = sb_disc_cat_extras(&EX.cats[EX.catIdx], EX.exNames, EX.exReq, 2);
-  for (int e = 0; e < EX.nEx; e++) {
-    EX.nExOpts[e] = sb_disc_cat_extra_opts(&EX.cats[EX.catIdx], EX.exNames[e], EX.exOpts[e], 128, &EX.exReq[e]);
-    EX.exIdx[e] = (EX.exReq[e] && EX.nExOpts[e] > 0) ? 0 : -1;
-  }
-}
 static void ex_rebuild_addons(void) {
   EX.nAdd = 0; EX.addIdx = 0;
   snprintf(EX.addNames[0], sizeof EX.addNames[0], "%s", T("All addons")); EX.addCnt[0] = EX.nCats; EX.nAdd = 1;
@@ -275,54 +268,41 @@ static void ex_save_pref(void) {
     char ck[192]; snprintf(ck, sizeof ck, "%s|%s", EX.cats[EX.catIdx].title, EX.catAdd[EX.catIdx]);
     store_set("discCatKey", ck);
   }
-  const char *e0 = (EX.nEx > 0 && EX.exIdx[0] >= 0 && EX.exIdx[0] < EX.nExOpts[0]) ? EX.exOpts[0][EX.exIdx[0]] : "";
-  store_set("discEx0", e0);
 }
 static void ex_load_grid(void) {
   EX.gen++; itemlist_clear(&EX.items); memset(&EX.v, 0, sizeof EX.v);
   EX.loading = 1; EX.more = 0; EX.paging = 0; EX.skipAt = 0; EX.wide = 0;
   if (EX.catIdx < 0 || EX.catIdx >= EX.nCats) { EX.loading = 0; return; }
-  CatalogDef d = EX.cats[EX.catIdx];
-  const char *nms[2], *vls[2]; int cnt = 0;
-  for (int e = 0; e < EX.nEx && e < 2; e++) {
-    if (EX.exIdx[e] >= 0 && EX.exIdx[e] < EX.nExOpts[e]) { nms[cnt] = EX.exNames[e]; vls[cnt] = EX.exOpts[e][EX.exIdx[e]]; cnt++; }
-  }
-  sb_disc_with_extras(&d, nms, vls, cnt);
-  EX.wide = sb_disc_cat_shape(&d) == 1;
+  const CatalogDef *d = &EX.cats[EX.catIdx];
+  EX.wide = sb_disc_cat_shape(d) == 1;
   ex_save_pref();
-  sb_catalog_url(d.url, d.type, 100, ex_on_grid, (void *)(uintptr_t)EX.gen);
+  sb_catalog_url(d->url, d->type, 100, ex_on_grid, (void *)(uintptr_t)EX.gen);
 }
-static void ex_select_type(int ti, int restoreCat) {
+static void ex_select_type(int ti, int restoreCat, const char *preferCatTitle) {
   if (ti < 0 || ti >= EX.nTypes) ti = 0;
   EX.typeIdx = ti;
   EX.nCats = sb_disc_cats(EX.types[ti], EX.cats, EX.catAdd, EX_CAT_MAX);
   EX.catIdx = 0;
-  if (restoreCat) {
+  memset(&EX.sCatRail, 0, sizeof EX.sCatRail);
+  if (preferCatTitle && *preferCatTitle) {
+    for (int i = 0; i < EX.nCats; i++) {
+      if (!strcasecmp(EX.cats[i].title, preferCatTitle)) { EX.catIdx = i; break; }
+    }
+  } else if (restoreCat) {
     const char *ck = store_get("discCatKey", "");
     if (ck[0]) for (int i = 0; i < EX.nCats; i++) {
       char buf[192]; snprintf(buf, sizeof buf, "%s|%s", EX.cats[i].title, EX.catAdd[i]);
       if (!strcmp(buf, ck)) { EX.catIdx = i; break; }
     }
   }
+  EX.catScrollSnap = 1;
   ex_rebuild_addons();
-  ex_sync_extras();
-  if (restoreCat && EX.nEx > 0) {
-    const char *e0 = store_get("discEx0", "");
-    if (e0[0]) for (int i = 0; i < EX.nExOpts[0]; i++) if (!strcasecmp(EX.exOpts[0][i], e0)) { EX.exIdx[0] = i; break; }
-  }
   ex_load_grid();
 }
-static void ex_type_act(int i, int b2) { (void)b2; if (i == EX.typeIdx) return; pplat_haptic_k(HK_TICK, 0.5f); EX.pickCat = 0; ex_select_type(i, 0); }
+static void ex_type_act(int i, int b2) { (void)b2; if (i == EX.typeIdx) return; pplat_haptic_k(HK_TICK, 0.5f); EX.pickCat = 0; ex_select_type(i, 0, NULL); }
 static void ex_cat_toggle(int a, int b2) { (void)a; (void)b2; pplat_haptic_k(HK_TICK, 0.5f); EX.pickCat = !EX.pickCat; memset(&EX.sCatList, 0, sizeof EX.sCatList); }
 static void ex_add_act(int i, int b2) { (void)b2; if (i >= 0 && i < EX.nAdd) { pplat_haptic_k(HK_TICK, 0.4f); EX.addIdx = i; memset(&EX.sCatList, 0, sizeof EX.sCatList); } }
-static void ex_cat_pick(int i, int b2) { (void)b2; if (i < 0 || i >= EX.nCats) return; pplat_haptic_k(HK_PICK, 0.6f); EX.catIdx = i; EX.pickCat = 0; ex_sync_extras(); ex_load_grid(); }
-static void ex_extra_act(int slot, int idx) {
-  if (slot < 0 || slot >= EX.nEx) return;
-  if (EX.exIdx[slot] == idx) return;
-  pplat_haptic_k(HK_TICK, 0.45f);
-  EX.exIdx[slot] = idx;
-  ex_load_grid();
-}
+static void ex_cat_pick(int i, int b2) { (void)b2; if (i < 0 || i >= EX.nCats) return; int wasPick = EX.pickCat; EX.pickCat = 0; if (i == EX.catIdx && !wasPick) return; pplat_haptic_k(HK_PICK, 0.6f); EX.catIdx = i; if (wasPick) EX.catScrollSnap = 1; ex_load_grid(); }
 static void ex_retry_act(int a, int b2) { (void)a; (void)b2; pplat_haptic_k(HK_TICK, 0.5f); ex_load_grid(); }
 static void ex_item_act(int tag, int i) {
   (void)tag; if (i < 0 || i >= EX.items.n) return;
@@ -334,22 +314,28 @@ static void ex_close_act(int a, int b2) { (void)a; (void)b2; if (EX.pickCat) { E
 static void ex_draw(float a) {
   float h = SB_H * 0.90f, y0 = sheet_panel(h, a), cw = SB_W - 2 * PAD;
   float y = y0 + 38;
-  /* Header: Title + Catalog switcher pill or Back */
-  const char *hdr = EX.pickCat ? T("Catalog") : T("Explore");
-  text_draw(hdr, SB_W / 2, y, F_H2, 800, TXT, -0.3f, cw - 180, ALIGN_CENTER);
+  /* Header: Title + Catalog Directory button or Back */
+  const char *hdr = EX.pickCat ? T("Catalogs") : T("Explore");
+  text_draw(hdr, SB_W / 2, y, F_H2, 800, TXT, -0.3f, cw - 240, ALIGN_CENTER);
   if (EX.pickCat) {
     float bw = text_width(T("Back"), F_SMALL, 700, 0) + 34;
     gfx_rrect(PAD, y - 4, bw, 50, 25, WHITE_A(16)); gfx_ring(PAD, y - 4, bw, 50, 25, 1, WHITE_A(34));
     text_draw(T("Back"), PAD + bw * 0.5f, y + 21 - text_line_height(F_SMALL) * 0.5f, F_SMALL, 700, TXT, 0, 0, ALIGN_CENTER);
     hit_act(PAD, y - 4, bw, 50, ex_close_act, 0, 0);
-  } else if (EX.items.n > 0) {
-    char nb[32]; snprintf(nb, sizeof nb, "%d", EX.items.n);
-    text_draw(nb, SB_W - PAD, y + 6, F_SMALL, 700, TXT3, 0, 0, ALIGN_END);
+  } else if (EX.nCats > 1) {
+    char db[64]; snprintf(db, sizeof db, "%s (%d)", T("Catalogs"), EX.nCats);
+    float dw = text_width(db, F_SMALL - 1, 700, 0) + 46, dx = SB_W - PAD - dw, dy = y - 4;
+    float pk = press_k(dx, dy, dw, 50);
+    gfx_rrect(dx, dy, dw, 50, 25, pk > 0 ? WHITE_A(26) : WHITE_A(14));
+    gfx_ring(dx, dy, dw, 50, 25, 1, WHITE_A(32));
+    text_draw(db, dx + 18, dy + 25 - text_line_height(F_SMALL - 1) * 0.5f, F_SMALL - 1, 700, TXT, 0, 0, ALIGN_START);
+    icon_draw("ph_chev", dx + dw - 30, dy + 13, 24, WHITE_A(170));
+    hit_act(dx - 6, dy - 6, dw + 12, 62, ex_cat_toggle, 0, 0);
   }
   y += 66;
   /* Row 1: Type chips (All installed manifest types: Movies, Series, Anime, etc.) */
   if (EX.nTypes > 1) {
-    float tx = PAD - EX.sType.pos, chH = 56;
+    float tx = PAD - EX.sType.pos, chH = 54;
     gfx_clip_push(0, y - 4, SB_W, chH + 8);
     float totalW = 0;
     for (int i = 0; i < EX.nTypes; i++) {
@@ -359,17 +345,17 @@ static void ex_draw(float a) {
     gfx_clip_pop();
     EX.sType.max = totalW - 12 + 2 * PAD - SB_W; if (EX.sType.max < 0) EX.sType.max = 0;
     scroll_tick(&EX.sType); ph_drag(0, y - 4, SB_W, chH + 8, &EX.sType, 0);
-    y += chH + 16;
+    y += chH + 14;
   }
-  /* Catalog Switcher Sub-View (Addon filter chips + scrollable catalog list) */
+  /* Catalog Directory Sub-View (Addon filter chips + scrollable catalog list) */
   if (EX.pickCat) {
     if (EX.nAdd > 2) {
-      float ax = PAD - EX.sAdd.pos, chH = 54, totA = 0;
+      float ax = PAD - EX.sAdd.pos, chH = 52, totA = 0;
       gfx_clip_push(0, y - 4, SB_W, chH + 8);
       for (int i = 0; i < EX.nAdd; i++) {
         char ab[96];
         if (i == 0) snprintf(ab, sizeof ab, "%s (%d)", EX.addNames[0], EX.addCnt[0]);
-        else snprintf(ab, sizeof ab, "%s · %d", EX.addNames[i], EX.addCnt[i]);
+        else snprintf(ab, sizeof ab, "%s \xc2\xb7 %d", EX.addNames[i], EX.addCnt[i]);
         float w = chip(ax, y, ab, i == EX.addIdx, ex_add_act, i, 0);
         ax += w + 10; totA += w + 10;
       }
@@ -405,47 +391,72 @@ static void ex_draw(float a) {
     gfx_clip_pop();
     return;
   }
-  /* Row 2: Active Catalog Picker Pill (tap to browse all catalogs + addon filter) */
-  if (EX.nCats > 0 && EX.catIdx >= 0 && EX.catIdx < EX.nCats) {
-    float ph = 74, pk = press_k(PAD, y, cw, ph);
-    gfx_rrect(PAD, y, cw, ph, 22, pk > 0 ? WHITE_A(26) : WHITE_A(14));
-    gfx_ring(PAD, y, cw, ph, 22, 1.2f, WHITE_A(34));
-    const char *cname = EX.cats[EX.catIdx].title;
-    const char *aname = EX.catAdd[EX.catIdx];
-    text_draw(cname, PAD + 24, y + (aname[0] ? 11 : 22), F_BODY, 700, TXT, 0, cw - 130, ALIGN_START);
-    if (aname[0]) text_draw(aname, PAD + 24, y + 42, F_TINY + 1, 500, TXT3, 0, cw - 130, ALIGN_START);
-    char cntB[24]; snprintf(cntB, sizeof cntB, "%d/%d", EX.catIdx + 1, EX.nCats);
-    text_draw(cntB, PAD + cw - 60, y + ph * 0.5f - text_line_height(F_TINY + 1) * 0.5f, F_TINY + 1, 600, TXT3, 0, 0, ALIGN_END);
-    icon_draw("ph_chev", PAD + cw - 48, y + ph * 0.5f - 14, 28, WHITE_A(160));
-    hit_act(PAD, y, cw, ph, ex_cat_toggle, 0, 0);
-    y += ph + 14;
-  }
-  /* Row 3+: Dynamic Catalog Extra Chips (Genre, Year, Sort, etc.) */
-  for (int e = 0; e < EX.nEx && e < 2; e++) {
-    if (EX.nExOpts[e] <= 0) continue;
-    Scroll *sc = e == 0 ? &EX.sEx0 : &EX.sEx1;
-    float gx = PAD - sc->pos, chH = 54, totG = 0;
-    gfx_clip_push(0, y - 4, SB_W, chH + 8);
-    if (!EX.exReq[e]) {
-      const char *allLbl = !strcmp(EX.exNames[e], "genre") ? T("All genres") : T("All");
-      float w = chip(gx, y, allLbl, EX.exIdx[e] < 0, ex_extra_act, e, -1);
-      gx += w + 10; totG += w + 10;
+  /* Row 2: Direct Horizontal Liquid Glass Catalog Rail (one-tap switch across all catalogs) */
+  if (EX.nCats > 0) {
+    float pillH = 60, gap = 12;
+    float pX[EX_CAT_MAX], pW[EX_CAT_MAX];
+    char lbls[EX_CAT_MAX][128];
+    float curX = 0;
+    for (int i = 0; i < EX.nCats; i++) {
+      if (ex_cat_dup(i) && EX.catAdd[i][0]) snprintf(lbls[i], sizeof lbls[i], "%s \xc2\xb7 %s", EX.cats[i].title, EX.catAdd[i]);
+      else snprintf(lbls[i], sizeof lbls[i], "%s", EX.cats[i].title);
+      int on = (i == EX.catIdx);
+      float tw = text_width(lbls[i], F_SMALL, on ? 700 : 600, 0);
+      if (tw > SB_W * 0.58f) tw = SB_W * 0.58f;
+      pX[i] = curX;
+      pW[i] = tw + (on ? 54.0f : 40.0f);
+      curX += pW[i] + gap;
     }
-    for (int i = 0; i < EX.nExOpts[e]; i++) {
-      float w = chip(gx, y, EX.exOpts[e][i], EX.exIdx[e] == i, ex_extra_act, e, i);
-      gx += w + 10; totG += w + 10;
+    EX.sCatRail.max = curX - gap + 2 * PAD - SB_W; if (EX.sCatRail.max < 0) EX.sCatRail.max = 0;
+    if (EX.catScrollSnap && EX.catIdx >= 0 && EX.catIdx < EX.nCats) {
+      float want = pX[EX.catIdx] + pW[EX.catIdx] * 0.5f + PAD - SB_W * 0.5f;
+      if (want < 0) want = 0;
+      if (want > EX.sCatRail.max) want = EX.sCatRail.max;
+      EX.sCatRail.pos = want;
+      EX.sCatRail.vel = 0;
+      EX.catScrollSnap = 0;
+    }
+    scroll_tick(&EX.sCatRail); ph_drag(0, y - 4, SB_W, pillH + 8, &EX.sCatRail, 0);
+    gfx_clip_push(0, y - 4, SB_W, pillH + 8);
+    for (int i = 0; i < EX.nCats; i++) {
+      float rx = PAD + pX[i] - EX.sCatRail.pos, rw = pW[i];
+      if (rx + rw < -16 || rx > SB_W + 16) continue;
+      int on = (i == EX.catIdx);
+      float pk = press_k(rx, y, rw, pillH);
+      uint32_t bg = on ? col_alpha(ACC, 0.24f + 0.08f * pk) : WHITE_A(pk > 0 ? 24 : 12);
+      uint32_t bd = on ? col_alpha(ACC2, 0.72f) : WHITE_A(26);
+      gfx_rrect(rx, y, rw, pillH, pillH * 0.5f, bg);
+      gfx_ring(rx, y, rw, pillH, pillH * 0.5f, on ? 1.5f : 1.0f, bd);
+      float tx = rx + 20;
+      if (on) {
+        gfx_rrect(rx + 18, y + pillH * 0.5f - 4.5f, 9, 9, 4.5f, ACC2);
+        tx = rx + 35;
+      }
+      text_draw(lbls[i], tx, y + pillH * 0.5f - text_line_height(F_SMALL) * 0.5f, F_SMALL, on ? 700 : 600, on ? TXT : TXT2, 0, rw - (tx - rx) - 16, ALIGN_START);
+      hit_act(rx, y, rw, pillH, ex_cat_pick, i, 0);
     }
     gfx_clip_pop();
-    sc->max = totG - 10 + 2 * PAD - SB_W; if (sc->max < 0) sc->max = 0;
-    scroll_tick(sc); ph_drag(0, y - 4, SB_W, chH + 8, sc, 0);
-    y += chH + 14;
+    y += pillH + 14;
+    /* Subtle active catalog metadata strip: Addon source on left, loaded title count on right */
+    if (EX.catIdx >= 0 && EX.catIdx < EX.nCats) {
+      const char *aname = EX.catAdd[EX.catIdx];
+      char meta[192];
+      if (aname[0]) snprintf(meta, sizeof meta, "%s  \xc2\xb7  %s", EX.cats[EX.catIdx].title, aname);
+      else snprintf(meta, sizeof meta, "%s", EX.cats[EX.catIdx].title);
+      text_draw(meta, PAD + 4, y, F_TINY + 2, 600, TXT3, 0, cw - 110, ALIGN_START);
+      if (EX.items.n > 0) {
+        char nb[32]; snprintf(nb, sizeof nb, "%d", EX.items.n);
+        text_draw(nb, SB_W - PAD - 4, y, F_TINY + 2, 700, TXT3, 0, 0, ALIGN_END);
+      }
+      y += 34;
+    }
   }
-  /* Body: Paginated Poster / Landscape Grid */
+  /* Body: Full-Height Paginated Poster / Landscape Grid */
   float gridTop = y, gridH = (y0 + h - INS_B - 12) - gridTop; if (gridH < 200) gridH = 200;
   gfx_clip_push(0, gridTop, SB_W, gridH);
   if (EX.loading && EX.items.n == 0) {
     spinner(SB_W * 0.5f, gridTop + gridH * 0.42f, 24);
-    text_draw(T("Loading catalog…"), SB_W * 0.5f, gridTop + gridH * 0.42f + 46, F_SMALL + 1, 600, TXT2, 0, 0, ALIGN_CENTER);
+    text_draw(T("Loading catalog\xe2\x80\xa6"), SB_W * 0.5f, gridTop + gridH * 0.42f + 46, F_SMALL + 1, 600, TXT2, 0, 0, ALIGN_CENTER);
   } else if (!EX.loading && EX.items.n == 0) {
     text_draw(T("No titles in this catalog"), SB_W * 0.5f, gridTop + gridH * 0.36f, F_BODY, 700, TXT, 0, cw, ALIGN_CENTER);
     button(SB_W * 0.5f - 130, gridTop + gridH * 0.36f + 64, 260, 72, NULL, T("Retry"), 1, ex_retry_act, 0, 0);
@@ -468,12 +479,8 @@ static void ex_draw(float a) {
     EX.v.max = contentH - gridH + 32; if (EX.v.max < 0) EX.v.max = 0;
     scroll_tick(&EX.v); ph_drag(0, gridTop, SB_W, gridH, &EX.v, 1);
     if (EX.more && !EX.paging && EX.v.max > 0 && EX.v.pos > EX.v.max - 360 && EX.catIdx >= 0 && EX.catIdx < EX.nCats) {
-      CatalogDef d = EX.cats[EX.catIdx];
-      const char *nms[2], *vls[2]; int cnt = 0;
-      for (int e = 0; e < EX.nEx && e < 2; e++) if (EX.exIdx[e] >= 0 && EX.exIdx[e] < EX.nExOpts[e]) { nms[cnt] = EX.exNames[e]; vls[cnt] = EX.exOpts[e][EX.exIdx[e]]; cnt++; }
-      sb_disc_with_extras(&d, nms, vls, cnt);
       EX.paging = 1;
-      sb_catalog_page(&d, EX.skipAt, ex_on_page, (void *)(uintptr_t)EX.gen);
+      sb_catalog_page(&EX.cats[EX.catIdx], EX.skipAt, ex_on_page, (void *)(uintptr_t)EX.gen);
     }
   }
   gfx_clip_pop();
@@ -489,12 +496,7 @@ static void explore_open(const char *preferType, const char *preferCatTitle) {
   int ti = 0;
   const char *wantT = (preferType && *preferType) ? preferType : store_get("discType", "");
   if (wantT[0]) for (int i = 0; i < EX.nTypes; i++) if (!strcmp(EX.types[i], wantT)) { ti = i; break; }
-  ex_select_type(ti, !(preferCatTitle && *preferCatTitle));
-  if (preferCatTitle && *preferCatTitle) {
-    for (int i = 0; i < EX.nCats; i++) {
-      if (!strcasecmp(EX.cats[i].title, preferCatTitle)) { EX.catIdx = i; ex_sync_extras(); ex_load_grid(); break; }
-    }
-  }
+  ex_select_type(ti, !(preferCatTitle && *preferCatTitle), preferCatTitle);
   ph_sheet_open(&exSheet);
 }
 static void explore_row_act(int rowIdx, int b2) {
