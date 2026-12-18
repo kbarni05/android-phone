@@ -31,12 +31,24 @@
 #define MAXS 400
 #define MAXTABS 18
 static struct { Item it; char vid[SB_VID], ep[300]; Stream *s; int n; char grp[MAXS][96]; unsigned tok; int pending, count, done; Scroll v; char addons[12][96]; int na, only, sortMode; int best; } S;
-static void part(StreamGroup *g, int gi, void *ud) { (void)gi; (void)ud; for (int i = 0; i < g->n && S.n < MAXS; i++) { S.s[S.n] = g->items[i]; snprintf(S.grp[S.n], 96, "%s", g->name); S.n++; } free(g->items); }
+static void st_recompute_best(void) {
+  S.best = -1;
+  if (!S.n) return;
+  const Stream *list[MAXS];
+  for (int i = 0; i < S.n; i++) list[i] = &S.s[i];
+  best_set_show_ctx(!strcmp(S.it.type, "series") ? S.it.id : NULL);
+  const Stream *b = best_pick(list, S.n, best_dur(sb_meta_cached(S.it.type, S.it.id), S.it.type), NULL, -1, NULL);
+  best_set_show_ctx(NULL);
+  if (b) {
+    for (int i = 0; i < S.n; i++) if (&S.s[i] == b) { S.best = i; break; }
+  }
+}
+static void part(StreamGroup *g, int gi, void *ud) { (void)gi; (void)ud; for (int i = 0; i < g->n && S.n < MAXS; i++) { S.s[S.n] = g->items[i]; snprintf(S.grp[S.n], 96, "%s", g->name); S.n++; } free(g->items); st_recompute_best(); }
 static void done(int total, void *ud) { (void)total; (void)ud; S.done = 1; S.tok = 0; }
 static void ans(int pending, int count, void *ud) { (void)ud; S.pending = pending; S.count = count; }
 static double rowAt[MAXS]; static int stFresh; /* rowAt: when each stream's card first came (0 not yet, -1 shown with its list: no motion of its own); stFresh: a new list (the tabs' widths set, not glided) */
 static int dlMode; /* the sheet opened to download: a pick downloads instead of playing */
-static int stPop = -1, stHoldSkip, stPopArmed; /* stPopArmed: the finger that opened the menu has lifted (only then its rows answer) */ static double stHoldAt; /* stHoldSkip: the finger that opened the list (a held Play) is still down */ /* a held card's menu (its stream), when the hold opened it */
+static int stPop = -1, stHoldSkip, stPopArmed, stPopLast = -1; /* stPopArmed: the finger that opened the menu has lifted (only then its rows answer) */ static double stHoldAt; static char stPeekU[SB_URL_MAX]; /* stHoldSkip: the finger that opened the list (a held Play) is still down */
 static void play_act(int i, int b) { (void)b; if (i < 0 || i >= S.n || stPop >= 0 || app_now() - stHoldAt < 0.6 || ph_hold_finger()) return; /* (the end of a hold is no tap) */ if (dlMode) { Stream st2 = S.s[i]; ph_sheet_close(); ph_dl_add(&S.it, S.vid, S.ep, &st2); return; } Stream st = S.s[i]; sb_remember_stream(S.it.id, S.vid, &st); ph_sheet_close(); app_play(&st, S.it.type, S.it.id, S.vid, 0); }
 static void ext_open(int i) { Stream *st = &S.s[i]; char t[400]; snprintf(t, sizeof t, "%s%s%s", S.it.name, S.ep[0] ? "  " : "", S.ep); sb_remember_stream(S.it.id, S.vid, st);
   if (st->p2p || ph_ext_player_on()) { ph_play_external(st, t); return; } /* (a torrent: through the engine's own address) */
@@ -79,10 +91,14 @@ static void st_info(const Stream *st, StInfo *o) { memset(o, 0, sizeof *o);
     if (tl + n < sizeof o->title - 1) { memcpy(o->title + tl, p, n); tl += n; o->title[tl] = 0; } p += n; }
   for (char *f[3] = { seeds, size, from }, **q = f; q < f + 3; q++) { size_t L = strlen(*q); while (L && (*q)[L - 1] == ' ') (*q)[--L] = 0; }
   while (tl && o->title[tl - 1] == ' ') o->title[--tl] = 0;
-  size_t L = 0; if (seeds[0]) L += snprintf(o->stats + L, sizeof o->stats - L, "%s", T1("{n} seeds", "n", seeds));
-  if (size[0]) L += snprintf(o->stats + L, sizeof o->stats - L, "%s%s", L ? "  \xc2\xb7  " : "", size);
-  if (from[0]) L += snprintf(o->stats + L, sizeof o->stats - L, "%s%s", L ? "  \xc2\xb7  " : "", from);
-  if (flags[0] && L < sizeof o->stats) snprintf(o->stats + L, sizeof o->stats - L, "%s%s", L ? "  \xc2\xb7  " : "", flags); }
+  size_t L = 0;
+  #define SADD(...) do { if (L + 1 < sizeof o->stats) { int _w = snprintf(o->stats + L, sizeof o->stats - L, __VA_ARGS__); if (_w > 0) L += (size_t)_w < sizeof o->stats - L ? (size_t)_w : sizeof o->stats - L - 1; } } while (0)
+  if (seeds[0]) SADD("%s", T1("{n} seeds", "n", seeds));
+  if (size[0]) SADD("%s%s", L ? "  \xc2\xb7  " : "", size);
+  if (from[0]) SADD("%s%s", L ? "  \xc2\xb7  " : "", from);
+  if (flags[0]) SADD("%s%s", L ? "  \xc2\xb7  " : "", flags);
+  #undef SADD
+}
 static float draw_spec_pill(float x, float y, float maxX, const char *txt, uint32_t bg, uint32_t bd, uint32_t fg) {
   if (!txt || !*txt) return 0;
   float w = text_width(txt, F_TINY - 1, 800, 0.3f) + 22, h = 32;
@@ -222,6 +238,7 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
   int anyHere = nord > 0;
   { static Tween skA; static int lastOnly = -9; int wantSk = !anyHere && !S.done; if (stFresh || lastOnly != S.only) { tween_set(&skA, wantSk); lastOnly = S.only; } else { tween_to(&skA, wantSk, 0.3f, EASE_CSS_EASE); } tween_tick(&skA, phDt);
     if (skA.v > 0.01f) { gfx_opacity_push(skA.v); for (int q = 0; q < 3; q++) ph_box(PAD - 6, top + q * 124 - S.v.pos, cw + 12, 110, 22); gfx_opacity_pop(); } } /* the placeholders fade out under the cards as they come (never gone in one frame) */
+  { float fx0, fy0, fx1, fy1; int h0; if (!ph_finger(&fx0, &fy0, &fx1, &fy1, &h0)) stHoldSkip = 0; }
   for (int oi = 0; oi < nord; oi++) { int i = ord[oi]; Stream *s2 = &S.s[i]; shown++;
     if (rowAt[i] == 0) rowAt[i] = stFresh || listA.v < 0.99f || a < 0.99f ? -1 : now + 0.05 * (newN < 8 ? newN++ : 8); /* a card that came while its list was in view: in after the one before it */
     float rk = rowAt[i] < 0 ? 1 : ease_apply(EASE_OUT, clampf((float)((now - rowAt[i]) / 0.34), 0, 1)); if (rk < 0.999f) { gfx_opacity_push(rk); gfx_offset_push(0, 26 * (1 - rk)); }
@@ -303,35 +320,41 @@ static void st_draw(float a) { ph_fly_ready(&S.it);
   if (!shown) { if (!S.done) { ry = top + 380; } else text_draw_wrapped(T("Nothing from this addon."), PAD + 8, top + 30, cw, 3, F_BODY, 500, TXT2, 0, ALIGN_START, 34); }
   gfx_opacity_pop(); gfx_offset_pop(); S.v.max = ry + S.v.pos - bot + 20; gfx_clip_pop();
   /* the held card's menu: over the list, on the bar's liquid glass (+ #4 MKV Header Peek) */
-  { static Tween pA; static int last = -1; static char peekU[SB_URL_MAX];
-    if (stPop >= 0 && stPop != last) {
-      last = stPop; peekU[0] = 0;
-      if (last < S.n && S.s[last].url[0] && !strncmp(S.s[last].url, "http", 4) && !strstr(S.s[last].url, ".m3u8")) {
-        if (S.s[last].hdrs[0] || S.s[last].rhdrs[0]) hproxy_url(S.s[last].url, S.s[last].hdrs, S.s[last].rhdrs, peekU, sizeof peekU);
-        else snprintf(peekU, sizeof peekU, "%s", S.s[last].url);
-        mkv_peek_start(peekU);
+  { static Tween pA;
+    if (stPop >= 0 && stPop != stPopLast) {
+      stPopLast = stPop; stPeekU[0] = 0;
+      if (stPopLast < S.n && S.s[stPopLast].url[0] && !strncmp(S.s[stPopLast].url, "http", 4) && !strstr(S.s[stPopLast].url, ".m3u8")) {
+        if (S.s[stPopLast].hdrs[0] || S.s[stPopLast].rhdrs[0]) hproxy_url(S.s[stPopLast].url, S.s[stPopLast].hdrs, S.s[stPopLast].rhdrs, stPeekU, sizeof stPeekU);
+        else snprintf(stPeekU, sizeof stPeekU, "%s", S.s[stPopLast].url);
+        mkv_peek_start(stPeekU);
       }
     }
     tween_to(&pA, stPop >= 0 ? 1 : 0, stPop >= 0 ? 0.24f : 0.16f, EASE_WEB); tween_tick(&pA, phDt);
     { float a1, b1, c1, d1; int h1; if (!ph_finger(&a1, &b1, &c1, &d1, &h1)) stPopArmed = 1; } /* (the hold's own lift is no tap on the menu) */
-    if (pA.v > 0.01f && last >= 0 && last < S.n) { const Stream *st = &S.s[last]; StInfo si; st_info(st, &si);
+    if (pA.v > 0.01f && stPopLast >= 0 && stPopLast < S.n) { const Stream *st = &S.s[stPopLast]; StInfo si; st_info(st, &si);
       const char *lb[4] = { T("Play"), ph_ext_player_on() ? T("Play in your player") : T("Play in another app"), st->p2p ? T("Copy magnet link") : T("Copy link"), T("Download") }; const char *ic[4] = { "p_play", "ph_ext", "st_link", "ph_down" }; int n = dlMode ? 3 : 4;
       char pkTxt[360] = ""; int pkLines = 0;
-      if (peekU[0]) {
+      if (stPeekU[0]) {
         MkvPeek pk;
-        if (mkv_peek_get(peekU, &pk)) {
+        if (mkv_peek_get(stPeekU, &pk)) {
           if (pk.state == 0) snprintf(pkTxt, sizeof pkTxt, "%s", T("Inspecting file tracks…"));
           else if (pk.state == 1) {
             size_t o = 0;
-            if (pk.vcodec[0]) o += snprintf(pkTxt + o, sizeof pkTxt - o, "%s%s", pk.vcodec, pk.dvProfile > 0 ? (pk.dvEl ? " · DV P7 (EL)" : " · DV") : "");
+            #define PKADD(...) do { if (o + 1 < sizeof pkTxt) { int _w = snprintf(pkTxt + o, sizeof pkTxt - o, __VA_ARGS__); if (_w > 0) o += (size_t)_w < sizeof pkTxt - o ? (size_t)_w : sizeof pkTxt - o - 1; } } while (0)
+            if (pk.vcodec[0]) {
+              char dv[32] = "";
+              if (pk.dvProfile > 0) snprintf(dv, sizeof dv, " · DV P%d%s", pk.dvProfile, pk.dvEl ? " (EL)" : "");
+              PKADD("%s%s", pk.vcodec, dv);
+            }
             if (pk.naudio > 0 && o + 12 < sizeof pkTxt) {
-              o += snprintf(pkTxt + o, sizeof pkTxt - o, "%s", o ? "\n" : "");
-              for (int j = 0; j < pk.naudio && j < 4 && o + 16 < sizeof pkTxt; j++) o += snprintf(pkTxt + o, sizeof pkTxt - o, "%s%s", j ? " · " : "", pk.audio[j]);
+              PKADD("%s", o ? "\n" : "");
+              for (int j = 0; j < pk.naudio && j < 4 && o + 16 < sizeof pkTxt; j++) PKADD("%s%s", j ? " · " : "", pk.audio[j]);
             }
             if (pk.nsubs > 0 && o + 12 < sizeof pkTxt) {
-              o += snprintf(pkTxt + o, sizeof pkTxt - o, "%s%s: ", o ? "\n" : "", T("Subtitles"));
-              for (int j = 0; j < pk.nsubs && j < 8 && o + 10 < sizeof pkTxt; j++) o += snprintf(pkTxt + o, sizeof pkTxt - o, "%s%s", j ? ", " : "", pk.subs[j]);
+              PKADD("%s%s: ", o ? "\n" : "", T("Subtitles"));
+              for (int j = 0; j < pk.nsubs && j < 8 && o + 10 < sizeof pkTxt; j++) PKADD("%s%s", j ? ", " : "", pk.subs[j]);
             }
+            #undef PKADD
           }
         }
       }
@@ -362,7 +385,7 @@ void ph_streams_show(const Item *it, const char *vid, const char *epLabel) { int
   if (!pick && sb_local_stream) { Stream ls; if (sb_local_stream(it->id, vid, &ls)) { app_play(&ls, it->type, it->id, vid, 0); return; } } /* a download of it (done, or coming in order): plays at once */
   dlMode = 0;
   if (S.tok) sb_streams_cancel(S.tok); if (!S.s) S.s = malloc(MAXS * sizeof(Stream));
-  S.it = *it; snprintf(S.vid, sizeof S.vid, "%s", vid); snprintf(S.ep, sizeof S.ep, "%s", epLabel ? epLabel : ""); S.n = 0; S.done = 0; S.pending = S.count = 0; memset(&S.v, 0, sizeof S.v); S.only = -1; S.sortMode = atoi(store_get("streamsSortMode", "0")) % 3; if (S.sortMode < 0) S.sortMode = 0; S.best = -1; stPicked = 0; stHoldSkip = 1; stPop = -1; memset(rowAt, 0, sizeof rowAt); stFresh = 1;
+  S.it = *it; snprintf(S.vid, sizeof S.vid, "%s", vid); snprintf(S.ep, sizeof S.ep, "%s", epLabel ? epLabel : ""); S.n = 0; S.done = 0; S.pending = S.count = 0; memset(&S.v, 0, sizeof S.v); S.only = -1; S.sortMode = atoi(store_get("streamsSortMode", "0")) % 3; if (S.sortMode < 0) S.sortMode = 0; S.best = -1; stPicked = 0; stHoldSkip = 1; stPop = -1; stPopLast = -1; stPeekU[0] = 0; memset(rowAt, 0, sizeof rowAt); stFresh = 1;
   S.na = sb_stream_addons(it->type, vid, S.addons, 12);
   ph_sheet_open(&stSheet); S.tok = sb_streams_ex(it->type, vid, part, done, ans, NULL);
 }
@@ -543,7 +566,8 @@ void ph_whatsnew_check(void) {
    the still); the foot says how many and downloads them as one season. While their streams are found the button
    fills (2 of 8...), then the season goes to Downloads as one ---- */
 #define EPMAX 600
-static struct { Item it; int ns, cur, n; int sn[60]; struct { char id[SB_VID], nm[200], thumb[400]; int s, e, watched; } ep[EPMAX]; unsigned char pick[EPMAX]; Scroll v, sv; Tween tick[EPMAX], segX, curX, curW; char pre[96], bg[600], logo[600]; int ready, busy; double readyAt; } E;
+static struct { Item it; int ns, cur, n; int sn[60]; struct { char id[SB_VID], nm[200], thumb[400]; int s, e, watched; } ep[EPMAX]; unsigned char pick[EPMAX]; Scroll v, sv; Tween tick[EPMAX], segX, curX, curW; char pre[96], bg[600], logo[600]; int ready, busy; double readyAt; unsigned gen; } E;
+static unsigned epGenSeq;
 static void ep_build(void) {
   const cJSON *m = sb_meta_cached(E.it.type, E.it.id); if (!m) return; const cJSON *vv; E.n = 0; E.ns = 0;
   { Item full; sb_fill_item(&full, m, E.it.type); char b[600]; const char *bg = sb_bg_mid(&full, b, sizeof b); snprintf(E.bg, sizeof E.bg, "%s", bg ? bg : ""); const char *lg = sb_logo_of(&full, b, sizeof b); snprintf(E.logo, sizeof E.logo, "%s", lg ? lg : ""); }
@@ -556,7 +580,7 @@ static void ep_build(void) {
   memset(E.pick, 0, sizeof E.pick); E.cur = 0;
   for (int i = 0; i < E.n; i++) if (E.pre[0] && !strcmp(E.ep[i].id, E.pre)) { E.pick[i] = 1; for (int q = 0; q < E.ns; q++) if (E.sn[q] == E.ep[i].s) E.cur = q; }
   for (int i = 0; i < EPMAX; i++) tween_set(&E.tick[i], E.pick[i]); E.ready = 1; E.readyAt = app_now(); }
-static void on_ep_meta(cJSON *m, void *ud) { (void)m; (void)ud; ep_build(); }
+static void on_ep_meta(cJSON *m, void *ud) { (void)m; if ((unsigned)(uintptr_t)ud != E.gen) return; ep_build(); }
 static int ep_free(int i) { return ph_dl_state(E.it.id, E.ep[i].id, NULL) < 0; }
 static void ep_toggle(int i, int b) { (void)b; if (E.busy || i < 0 || i >= E.n || !ep_free(i)) return; E.pick[i] = !E.pick[i]; extern void pplat_haptic(void); pplat_haptic(); }
 static void ep_season(int q, int b) { (void)b; if (q == E.cur) return; E.cur = q; E.v.pos = 0; E.v.vel = 0; }
@@ -658,10 +682,10 @@ static void epd_draw(float a) { ph_fly_ready(&E.it);
   gfx_ring(12, y, SB_W - 24, cardH, 44, 1.2f, WHITE_A(22)); /* its outline, one line all round, over everything */
 }
 /* it takes the show's own colours while it is up (the page it came from gets its own back) */
-static void epd_gone(void) { if (SCR != SCR_DETAIL) accent_scope(NULL, NULL, NULL); }
+static void epd_gone(void) { E.gen = ++epGenSeq; if (SCR != SCR_DETAIL) accent_scope(NULL, NULL, NULL); }
 static const PhSheet epdSheet = { epd_draw, NULL, epd_gone };
-void ph_episodes_download(const Item *it, const char *preselect) { memset(&E, 0, sizeof E); E.it = *it; snprintf(E.pre, sizeof E.pre, "%s", preselect ? preselect : ""); { char pb[600]; accent_scope(it->id, sb_poster_of(it, pb, sizeof pb), it->logo); }
-  if (!sb_meta_cached(it->type, it->id)) sb_meta(it->type, it->id, on_ep_meta, NULL); ph_sheet_open(&epdSheet); }
+void ph_episodes_download(const Item *it, const char *preselect) { memset(&E, 0, sizeof E); E.gen = ++epGenSeq; E.it = *it; snprintf(E.pre, sizeof E.pre, "%s", preselect ? preselect : ""); { char pb[600]; accent_scope(it->id, sb_poster_of(it, pb, sizeof pb), it->logo); }
+  if (!sb_meta_cached(it->type, it->id)) sb_meta(it->type, it->id, on_ep_meta, (void *)(uintptr_t)E.gen); ph_sheet_open(&epdSheet); }
 
 /* a card that went away (ui.c): now what it went for */
 void ph_leave_done(const Item *itp, int act) { Item it = *itp;
@@ -775,7 +799,7 @@ static void ap_draw(float a) {
     gfx_rrect(x, yy, cw, chh, chh / 2, sel ? col_alpha(ACC, 0.85f) : WHITE_A(12)); gfx_ring(x, yy, cw, chh, chh / 2, 1.1f, sel ? col_alpha(ACC2, 0.7f) : WHITE_A(28));
     text_draw(ai_mood_label(i), x + cw / 2, yy + (chh - text_line_height(F_SMALL)) / 2, F_SMALL, 700, sel ? ACC_FG : TXT, 0, cw - 14, ALIGN_CENTER);
     hit_act(x, yy, cw, chh, ap_mood, i, 0); }
-  cy += 3 * (chh + 10) + 4;
+  cy += ((AI_MOOD_N + 1) / 2) * (chh + 10) + 4;
   /* the answer */
   float lt = cy, lb = y + h - INS_B - 16;
   if (AP.loading) { spinner(SB_W / 2, lt + 60, 18); text_draw(T("Asking the AI\u2026"), SB_W / 2, lt + 94, F_SMALL, 500, TXT3, 0, w, ALIGN_CENTER); return; }

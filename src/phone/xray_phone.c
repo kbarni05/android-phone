@@ -277,7 +277,13 @@ void xray_phone_open(void) {
   xrAi.text[0] = 0; xrAi.on = 0; xrAi.busy = 0; xrAi.failed = 0; xrAi.tok = 0; xrAi.sess++;
 }
 
+static float xrNetHist[24]; static int xrNetHead; static double xrNetAt;
 void xray_phone_reset(void) {
+  xrJumpTok++;
+  xrPgSess++; xrPg.n = 0;
+  if (xrAi.tok) ai_cancel(xrAi.tok);
+  xrAi.text[0] = 0; xrAi.on = 0; xrAi.busy = 0; xrAi.failed = 0; xrAi.tok = 0; xrAi.sess++;
+  memset(xrNetHist, 0, sizeof xrNetHist); xrNetHead = 0; xrNetAt = 0;
   xrQuoteQ[0] = 0; xrQN = 0; xrPersonOn = 0; xrConfirmWork = -1;
 }
 
@@ -377,7 +383,7 @@ float xray_phone_draw(float x, float y, float w, float lt) {
     if (y + 54 > lt - 20 && y < SB_H) { text_draw(T("AI companion"), x + 10, y + 6, ph_font_px(25), 800, ACC2, 1.2f, w - 40, ALIGN_START); gfx_rect(x + 8, y + 50, w - 16, 1, WHITE_A(22)); }
     y += 62;
     if (!ai_enabled()) { text_draw_wrapped(T("Add an AI key in Settings"), x + 14, y + 8, w - 28, 3, ph_font_px(23), 500, WHITE_A(155), 0, ALIGN_START, 34); return y + 80; }
-    float cw = (w - 2 * 10) / 2, ch2 = 46;
+    float cw = (w - 3 * 10) / 2, ch2 = 46;
     for (int i = 0; i < AI_XR_N; i++) {
       float x2 = x + 10 + (i % 2) * (cw + 10), y2 = y + (i / 2) * (ch2 + 8);
       int sel = i == xrAi.mode && (xrAi.busy || xrAi.on);
@@ -386,7 +392,7 @@ float xray_phone_draw(float x, float y, float w, float lt) {
       text_draw(ai_xray_label(i), x2 + cw / 2, y2 + (ch2 - text_line_height(ph_font_px(20))) / 2, ph_font_px(20), 700, sel ? ACC_FG : WHITE_A(220), 0, cw - 12, ALIGN_CENTER);
       if (H.phit) H.phit(x2, y2, cw, ch2, a_xrai, i, 0);
     }
-    y += 3 * (ch2 + 8) + 8;
+    y += ((AI_XR_N + 1) / 2) * (ch2 + 8) + 8;
     int aiPx = ph_font_px(24), aiLh = aiPx + 9;
     int aiNl = (xrAi.on && xrAi.text[0]) ? text_wrap_count(xrAi.text, w - 36, 20, aiPx, 500, 0) : 4;
     if (aiNl < 4) aiNl = 4;
@@ -481,13 +487,12 @@ float xray_phone_draw(float x, float y, float w, float lt) {
         gfx_rect(x + 22, y + 68, w - 44, 1, WHITE_A(18));
         text_draw_wrapped(cVal[i], x + 26, y + 82, w - 52, 3, vPx, 600, WHITE_A(238), 0, ALIGN_START, vLh);
         if (i == 3) {
-          static float nHist[24]; static int nHead; static double nAt;
           double tn = app_now();
-          if (tn - nAt >= 0.45) { nAt = tn; nHist[nHead] = (float)(bps / 1e6); nHead = (nHead + 1) % 24; }
-          float nPeak = 2.0f; for (int q = 0; q < 24; q++) if (nHist[q] > nPeak) nPeak = nHist[q];
+          if (tn - xrNetAt >= 0.45) { xrNetAt = tn; xrNetHist[xrNetHead] = (float)(bps / 1e6); xrNetHead = (xrNetHead + 1) % 24; }
+          float nPeak = 2.0f; for (int q = 0; q < 24; q++) if (xrNetHist[q] > nPeak) nPeak = xrNetHist[q];
           float gx = x + w - 26 - 24 * 8, gy = y + 20, gh = 34;
           for (int q = 0; q < 24; q++) {
-            float v = nHist[(nHead + q) % 24];
+            float v = xrNetHist[(xrNetHead + q) % 24];
             float bh = fmaxf(4.0f, fminf(gh, gh * v / nPeak));
             uint32_t bc = v >= 1.5f ? RGB(0x22, 0xc5, 0x5e) : v >= 0.4f ? RGB(0xf5, 0x9e, 0x0b) : RGB(0xef, 0x44, 0x44);
             gfx_rrect(gx + q * 8, gy + gh - bh, 5, bh, 2.5f, col_alpha(bc, 0.88f));

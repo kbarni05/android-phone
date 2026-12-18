@@ -257,7 +257,7 @@ static void a_panel(int kind, int b) { (void)b; if (panel == kind) { a_back(0, 0
   { void ph_live_panel_state(int on); void ph_live_panel_open(Scroll *list); ph_live_panel_state(kind == 9); if (kind == 9) ph_live_panel_open(&panV); }
   tween_to(&panA, 1, 0.36f, EASE_WEB); keep(); }
 static const float SPEEDS[6] = { 0.5f, 0.75f, 1, 1.25f, 1.5f, 2 };
-static void a_speed(int i, int b) { (void)b; speed = SPEEDS[i]; pplat_rate(speed); }
+static void a_speed(int i, int b) { (void)b; speed = SPEEDS[i]; pplat_rate(speed); keep(); }
 static void a_audmode(int m, int b) { (void)b; store_set("audioMode", m == 2 ? "night" : m == 1 ? "dialogue" : "off"); pplat_audio_mode(m); pplat_haptic_k(HK_PICK, 0.7f); keep(); }
 static void a_vboost(int idx, int b) { (void)b; static const float VB[5] = { 1.0f, 1.25f, 1.50f, 1.75f, 2.0f }; if (idx < 0 || idx > 4) return; vBoost = VB[idx]; int v = (int)(100 * vBoost + 0.5f); video_set_volume(v, 0); sentVol = v; pplat_haptic_k(HK_PICK, 0.7f); keep(); }
 static void a_tab(int i, int b) { (void)b; if (i < 0) subStyle = 1; else { subStyle = 0; player_tray_set_tab(i); } panV.pos = 0; panV2.pos = 0; }
@@ -946,7 +946,7 @@ static void stinger_alert_draw(float osd) {
   if (sw > SB_W - 80.0f) sw = SB_W - 80.0f;
   float sh = 92.0f;
   float y = (SB_H - 44.0f - sh) + (barY() - 78.0f - sh - (SB_H - 44.0f - sh)) * osd;
-  if (promptN > 0) y -= 100.0f;
+  if (promptN > 0) y -= 100.0f + nextCardH;
   if (markN > 0) y -= 100.0f;
   float x = SB_W - 40.0f - sw + (1.0f - sA.v) * 90.0f;
   gfx_opacity_push(sA.v);
@@ -959,8 +959,9 @@ static void stinger_alert_draw(float osd) {
   text_draw(stSub, x + 72, y + 52, 21, 500, WHITE_A(212), 0, sw - 88, ALIGN_LEFT);
   gfx_opacity_pop();
 }
+static double bufStallAt;
 void phone_player_draw(void) {
-  nhit = 0; nholds = 0; { static char last[16]; const char *m = player_aspect(); if (strcmp(m, last)) { snprintf(last, sizeof last, "%s", m); void video_size_mode(const char *mode); video_size_mode(m); } } /* the picture's size: libVLC's own scaling */ int play = !player_paused() || seekHeld; /* (a seek holding the film: it plays on after) */
+  nhit = 0; nholds = 0; stallR.w = 0; { static char last[16]; const char *m = player_aspect(); if (strcmp(m, last)) { snprintf(last, sizeof last, "%s", m); void video_size_mode(const char *mode); video_size_mode(m); } } /* the picture's size: libVLC's own scaling */ int play = !player_paused() || seekHeld; /* (a seek holding the film: it plays on after) */
   { extern int player_failed(void); int lv = player_live();
     if (!lv && !locked) { if (player_failed()) { if (!ui_on()) ui_show(1); keep(); } else if (ui_on() && !panel) ui_show(0); } /* the first loading is the title's art, its logo and line alone: no controls over it (a failure brings them back, for Back and Sources) */ }
   if (ui_on() && play && !panel && !G.on && app_now() > hideAt) ui_show(0);
@@ -1145,8 +1146,6 @@ void phone_player_draw(void) {
       gfx_circle(px2 + 22 + 6, py2 + ph2 / 2, 5.5f, col_alpha(active ? RGB(0x4a, 0xde, 0x80) : RGB(0xf5, 0xb4, 0x2a), pulse));
       text_draw(line, px2 + 22 + 12 + 12, py2 + ph2 / 2 - text_line_height(fs2) / 2.0f, fs2, 700, WHITE_A(240), 0, 0, ALIGN_LEFT);
       /* (#11: after 6s of buffering stall on a remote stream, show a 1-tap Try another source pill) */
-      static double bufStallAt;
-      stallR.w = 0;
       if (waitA.v > 0.6f && !playing_local() && !player_is_trailer() && !live_now()) {
         if (!bufStallAt) bufStallAt = app_now();
         if (app_now() - bufStallAt >= 6.0 && !panel && !locked) {
@@ -1177,7 +1176,12 @@ void phone_player_draw(void) {
         video_snap_ask(80, 45); /* lightweight 80x45 frame for true 8 Hz 16x9 Ambilight + baked-in bar detection (~14 KB) */
       }
       if (snapPx && video_snap_take(snapPx, 512 * 256 * 4, &sw, &sh)) {
-        if (wantSample) ambient_feed_rgba(snapPx, sw, sh);
+        if (wantSample) {
+          if (!wantGlass || ambient_should_snap(play, seekAt, app_now())) {
+            if (wantGlass) ambient_mark_snap(app_now());
+            ambient_feed_rgba(snapPx, sw, sh);
+          }
+        }
         if (wantGlass) { ph_glass_picture_live(snapPx, sw, sh); if (frost) ph_glass_picture(snapPx, sw, sh); }
       } } }
   /* swiped down: the picture drops a little and the whole player fades to nothing (its controls, its words, the
@@ -1425,5 +1429,5 @@ float phone_player_close_geo(float *tx, float *ty, float *sc, float *r) { *tx = 
 int phone_player_leaving(void) { return cMode >= 3; } /* (let go far enough: on its way out) */
 int phone_player_close_dir(void) { return cDir; }
 int phone_player_closing(void) { extern int player_from_preview(void); return cF > 0.0005f && player_from_preview(); } /* (the player fades to nothing: no page drawn under it) */ /* the page under it shows while it is swiped away */
-void phone_player_reset(void) { free(snapPx); snapPx = NULL; scCache.vid[0] = 0; scCache.n = 0; ambient_free(); xr_ensure_bound(); xray_phone_reset(); holdBoost = 0; holdDownAt = 0; stallR.w = 0; dlOpen = 0; tween_set(&dlyA, 0); tween_set(&posA, 0); heldT = -1; seekAt = 0; pplat_rate(1.0f); { extern void pplat_orient_mode(int mode); const char *om = store_get("playerOrient", "landscape"); pplat_orient_mode(!strcmp(om, "auto") ? 1 : !strcmp(om, "portrait") ? 2 : 0); void pplat_fullscreen(int on); pplat_fullscreen(1); } { extern int phPlayerLayout; void phone_relayout(void); phPlayerLayout = 1; phone_relayout(); } seekHeld = 0; tween_set(&seekDim, 0); closeShade = 0; cF = cV = cDX = cTX = cTY = cR = 0; cS = 1; cMode = 0; sentVol = -1; video_drag(0, 0, 1); { void video_size_mode(const char *mode); video_size_mode(player_aspect()); } locked = 0; panel = 0; tween_set(&panA, 0); ui_show(0); speed = 1; vBoost = 1; video_set_volume(100, 0); memset(&TD, 0, sizeof TD); openAt = app_now(); }
+void phone_player_reset(void) { free(snapPx); snapPx = NULL; scCache.vid[0] = 0; scCache.n = 0; bufStallAt = 0; ambient_free(); xr_ensure_bound(); xray_phone_reset(); holdBoost = 0; holdDownAt = 0; stallR.w = 0; dlOpen = 0; tween_set(&dlyA, 0); tween_set(&posA, 0); heldT = -1; seekAt = 0; pplat_rate(1.0f); { extern void pplat_orient_mode(int mode); const char *om = store_get("playerOrient", "landscape"); pplat_orient_mode(!strcmp(om, "auto") ? 1 : !strcmp(om, "portrait") ? 2 : 0); void pplat_fullscreen(int on); pplat_fullscreen(1); } { extern int phPlayerLayout; void phone_relayout(void); phPlayerLayout = 1; phone_relayout(); } seekHeld = 0; tween_set(&seekDim, 0); closeShade = 0; cF = cV = cDX = cTX = cTY = cR = 0; cS = 1; cMode = 0; sentVol = -1; video_drag(0, 0, 1); { void video_size_mode(const char *mode); video_size_mode(player_aspect()); } locked = 0; panel = 0; tween_set(&panA, 0); ui_show(0); speed = 1; vBoost = 1; video_set_volume(100, 0); memset(&TD, 0, sizeof TD); openAt = app_now(); }
 int phone_player_ui(void) { return !locked && uiA.to > 0.5f; } /* the bar and pills are up: the subtitles step above them */

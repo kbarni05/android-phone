@@ -46,8 +46,11 @@ static float home_handoff_draw(float y) {
   SyncHandoff hf;
   if (!setsync_handoff_get(&hf)) return 0;
   float bx = PAD, bw = SB_W - 2 * PAD, bh = 104.0f;
-  int mm = (int)hf.pos / 60, ss = (int)hf.pos % 60;
-  char sub[200]; snprintf(sub, sizeof sub, "%s  \xc2\xb7  %d:%02d", hf.title[0] ? hf.title : hf.id, mm, ss);
+  int tot = hf.pos > 0 ? (int)hf.pos : 0, hh = tot / 3600, mm = (tot % 3600) / 60, ss = tot % 60;
+  char sub[200], tm[24];
+  if (hh > 0) snprintf(tm, sizeof tm, "%d:%02d:%02d", hh, mm, ss);
+  else snprintf(tm, sizeof tm, "%d:%02d", mm, ss);
+  snprintf(sub, sizeof sub, "%s  \xc2\xb7  %s", hf.title[0] ? hf.title : hf.id, tm);
   gfx_rrect_v(bx, y, bw, bh, 26, col_alpha(ACC, 0.24f), col_alpha(ACC, 0.10f));
   gfx_ring(bx, y, bw, bh, 26, 1.4f, col_alpha(ACC2, 0.78f));
   gfx_circle(bx + 44, y + bh / 2, 24, ACC | 0xff000000u);
