@@ -109,13 +109,13 @@ static void sw_act(int i, int b) { (void)b; const char *k = swKeys[i]; int def =
   if (!strcmp(k, "traktRows") || !strcmp(k, "traktMarks") || !strcmp(k, "traktCw") || !strcmp(k, "hideAdult")) board_invalidate(); } /* (Trakt's rows, marks and pauses come and go on Home) */
 static void sw_row(float y, const char *label, const char *sub, const char *key, int def) { rres = 124; row_base(y, NULL, 0, label, sub, RH); switch_draw(gx + gw - 26 - 82, y + RH / 2 - 23, store_bool(key, def)); if (nsw < 32) { swKeys[nsw] = key; hit_act(gx, y, gw, RH, sw_act, nsw, 0); nsw++; } }
 /* a choice among options: a sheet */
-static const char *chKeys[32]; static const Opt *chOpts[32]; static int chN[32], nch;
+static const char *chKeys[32]; static const char *chDef[32]; static const Opt *chOpts[32]; static int chN[32], nch;
 static double arPickAt; /* the Arabic font being picked (its list up, or just picked): the preview's line in Arabic */
 static void ch_pick(int i) { if (i < 0 || i >= S.pickN) return; store_set(chKeys[S.pickKey], S.pickOpts[i].v); if (!strcmp(chKeys[S.pickKey], "p2pTcpOnly")) { extern void p2p_connections_changed(void); p2p_connections_changed(); } if (!strcmp(chKeys[S.pickKey], "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(S.pickOpts[i].v, "orig") ? "true" : "false"); /* (kept for older TVs and builds) */ if (!strcmp(chKeys[S.pickKey], "subsFontAr")) arPickAt = app_now(); if (!strcmp(chKeys[S.pickKey], "dlMaxRes") || !strcmp(chKeys[S.pickKey], "dlRate")) store_set("dlQuality", "custom"); /* (a choice of its own: the profile is theirs) */ if (!strcmp(chKeys[S.pickKey], "accent")) accent_apply(); if (!strcmp(chKeys[S.pickKey], "uiFont")) text_set_ui_font(S.pickOpts[i].v); if (!strcmp(chKeys[S.pickKey], "uiScale")) { extern void phone_relayout(void); phone_relayout(); } if (!strcmp(chKeys[S.pickKey], "uiTextSize")) phone_text_scale_changed(); if (!strcmp(chKeys[S.pickKey], "audioMode")) { const char *am = S.pickOpts[i].v; pplat_audio_mode(!strcmp(am, "night") ? 2 : !strcmp(am, "dialogue") ? 1 : 0); } if (!strcmp(chKeys[S.pickKey], "netCacheMs")) { const char *cm = S.pickOpts[i].v; pplat_set_cache(!strcmp(cm, "auto") ? 0 : atoi(cm)); } if (!strcmp(chKeys[S.pickKey], "metaSource") || !strcmp(chKeys[S.pickKey], "upcomingDays")) board_invalidate(); }
 #define AR_SAMPLE "\xd9\x85\xd8\xb1\xd8\xad\xd8\xa8\xd8\xa7" /* (the Arabic fonts' sample, the same word everywhere: مرحبا) */
 static int font_wt(const char *key, const char *v, int w) { if (!strcmp(key, "subsFont")) return text_sub_weight(w, atoi(v), 0); if (!strcmp(key, "subsFontAr")) return text_sub_weight(w, 0, atoi(v)); return w; } /* a font's own name drawn in it */
 void choices_weights(const int *wt, int n); int choices_up(void);
-static void ch_act(int i, int b) { (void)b; S.pickKey = i; S.pickOpts = chOpts[i]; S.pickN = chN[i]; const char *lines[72]; static char lbuf[72][96]; int wts[72]; const char *cur = store_get(chKeys[i], chOpts[i][0].v); int c = 0, ar = !strcmp(chKeys[i], "subsFontAr");
+static void ch_act(int i, int b) { (void)b; S.pickKey = i; S.pickOpts = chOpts[i]; S.pickN = chN[i]; const char *lines[72]; static char lbuf[72][96]; int wts[72]; const char *cur = store_get(chKeys[i], chDef[i] ? chDef[i] : chOpts[i][0].v); int c = 0, ar = !strcmp(chKeys[i], "subsFontAr");
   for (int k = 0; k < chN[i] && k < 72; k++) { lines[k] = T(chOpts[i][k].lb); wts[k] = font_wt(chKeys[i], chOpts[i][k].v, 600); if (wts[k] == 600) wts[k] = 0; if (ar) { snprintf(lbuf[k], sizeof lbuf[k], "%s  " AR_SAMPLE, lines[k]); lines[k] = lbuf[k]; } if (!strcmp(chOpts[i][k].v, cur)) c = k; } /* (a font: each name in itself, an Arabic one with a word in it) */
   choices_open("", lines, chN[i] < 72 ? chN[i] : 72, c, ch_pick); choices_weights(wts, chN[i] < 72 ? chN[i] : 72); if (ar) arPickAt = app_now(); }
 /* a value at a row's right: its room, so the name beside it never runs into it (the name shrinks, then takes two lines;
@@ -136,7 +136,7 @@ static void ch_row(float y, const char *label, const char *sub, const char *key,
   char lb2[120]; if (!strcmp(key, "subsFontAr")) { snprintf(lb2, sizeof lb2, "%s  " AR_SAMPLE, lb); lb = lb2; } /* (a font's value in itself; an Arabic one with a word in it) */
   float vw = value_room(lb, font_wt(key, cur, 600)); row_base(y, NULL, 0, label, sub, RH);
   text_draw(lb, gx + gw - 26 - 32 - 8, y + RH / 2 - text_line_height(vpx) / 2.0f, vpx, font_wt(key, cur, 600), ACC2, 0, vw + 1, ALIGN_END); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100));
-  if (nch < 32) { chKeys[nch] = key; chOpts[nch] = o; chN[nch] = n; hit_act(gx, y, gw, RH, ch_act, nch, 0); nch++; } }
+  if (nch < 32) { chKeys[nch] = key; chDef[nch] = def; chOpts[nch] = o; chN[nch] = n; hit_act(gx, y, gw, RH, ch_act, nch, 0); nch++; } }
 /* the audio language, in Playback: Original (each film's own track, as it starts) first and by default, a brief line under
    it; else a language, picked by itself when a film has it (as the TVs, main b16ba972: the old Auto audio track switch
    folded in, off was Original) */
@@ -145,7 +145,7 @@ static void aud_row(float y) { static Opt AUDO[N(LANGS)]; static int made; if (!
   const char *cur = store_get("defaultAudioTrack", "orig"); int orig = !strcmp(cur, "orig"); const char *lb = cur; for (int k = 0; k < (int)N(LANGS); k++) if (!strcmp(AUDO[k].v, cur)) lb = T(AUDO[k].lb);
   float vw = value_room(lb, 600); rowSubOk = orig; row_base(y, "st_audio", TINT_ORANGE, T("Default audio language"), orig ? T("Each film in its own language") : NULL, RH);
   text_draw(lb, gx + gw - 26 - 32 - 8, y + RH / 2 - text_line_height(vpx) / 2.0f, vpx, 600, ACC2, 0, vw + 1, ALIGN_END); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100));
-  if (nch < 32) { chKeys[nch] = "defaultAudioTrack"; chOpts[nch] = AUDO; chN[nch] = N(LANGS); hit_act(gx, y, gw, RH, ch_act, nch, 0); nch++; } }
+  if (nch < 32) { chKeys[nch] = "defaultAudioTrack"; chDef[nch] = "orig"; chOpts[nch] = AUDO; chN[nch] = N(LANGS); hit_act(gx, y, gw, RH, ch_act, nch, 0); nch++; } }
 static float act_row(float y, const char *icon, uint32_t tint, const char *label, const char *sub, HitFn act, int a) { row_base(y, icon, tint, label, sub, RH); if (act) { icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100)); hit_act(gx, y, gw, RH, act, a, 0); } return RH; }
 static float head(float y, const char *t) { text_draw(t, PAD + 12, y + 10, F_SMALL, 800, TXT3, 0.6f, 0, ALIGN_START); return 54; }
 
@@ -800,8 +800,11 @@ static float sync_page(float y) {
   int cfg = setsync_configured();
   { SyncHandoff hf;
     if (setsync_handoff_get(&hf)) {
-      int mm = (int)hf.pos / 60, ss2 = (int)hf.pos % 60;
-      char ds[180]; snprintf(ds, sizeof ds, "%s  \xc2\xb7  %d:%02d", hf.title[0] ? hf.title : hf.id, mm, ss2);
+      int tot = hf.pos > 0 ? (int)hf.pos : 0, hh = tot / 3600, mm = (tot % 3600) / 60, ss2 = tot % 60;
+      char ds[180], tm[24];
+      if (hh > 0) snprintf(tm, sizeof tm, "%d:%02d:%02d", hh, mm, ss2);
+      else snprintf(tm, sizeof tm, "%d:%02d", mm, ss2);
+      snprintf(ds, sizeof ds, "%s  \xc2\xb7  %s", hf.title[0] ? hf.title : hf.id, tm);
       y += head(y, T("Device handoff"));
       grp(y, 2);
       rowSubOk = 1; act_row(y, "p_play", TINT_GREEN, hf.fromPhone ? T("Continue from Phone") : T("Continue from TV"), ds, handoff_go_act, 0); y += RH;
@@ -1120,7 +1123,7 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       break;
     case P_DISPLAY: title = T("Display"); {
       /* Live animated Display, Glass & Cinema Ambient Light preview card */
-      { float px = gx, pw = gw, ph = 200.0f;
+      { float px = PAD, pw = SB_W - 2 * PAD, ph = 200.0f;
         const char *ag = store_get("ambientGlow", "cinema");
         const char *sp = store_get("ambientSpeed", "balanced");
         int glOn = strcmp(store_get("uiGlass", "glass"), "solid") != 0;

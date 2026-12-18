@@ -157,7 +157,7 @@ static struct {
   /* the paused screensaver, the file size, the picture size */
   double liveT0, steadyAt; /* the first frame came / playing steadily since */ double vidAt; /* the stream asked for (a channel with no picture 12 s on: its next stream) */
   int ssOn; double ssAt, ssCheckAt, lastAct; double size; char sizeTxt[24]; unsigned sizeTok; int httpSt, sizeAns, canNext; double errAt; int streamRetries; double streamErrAt, streamOkAt; int lastVw, lastVh; double aspRefreshAt;
-  double failAutoAt; int autoFailTries; char failReason[220]; /* #1 smart auto-failover countdown */
+  double failAutoAt; int autoFailTries, failLastSec; char failReason[220]; /* #1 smart auto-failover countdown */
   /* the pointer: the time bubble over the bar */ int hvOn, barDown; float hvP; Mo hvA;
   int extTry, embKnown, embWaitOver, sameWaitOver, audWaitOver, adxWaitOver, subManual; double extRetryAt, embWaitAt, sameWaitAt, audWaitAt, adxWaitAt; /* sameWait: a show's addon file; audWait: settle audio first in smart mode; adxWait: addons before OpenSubtitles */
   /* the stream as its addon gave it (headers, group, file facts); the subtitles addons installed for this video, the
@@ -388,14 +388,15 @@ static void fail(const char *t) { if (live_title() && !P.isTrailer && P.open && 
       if (strcmp(autoVid, P.vid)) { snprintf(autoVid, sizeof autoVid, "%s", P.vid); autoTries = 0; }
       if (autoTries < 3) { autoTries++; autoUrl[0] = 0; fprintf(stderr, "[best] its pick refused for its format: the next one by itself (%d)\n", autoTries); toast(t, 2600, NULL); try_next(); return; } } }
   if (P.canNext && !live_title() && !P.isTrailer && strcmp(store_get("autoTryNext", "true"), "false") != 0 && P.autoFailTries < 3) {
-    P.failAutoAt = now_() + 3.2;
+    P.failAutoAt = now_() + 3.0;
+    P.failLastSec = 3;
     snprintf(P.failReason, sizeof P.failReason, "%s", t);
     char n[8], s[440]; snprintf(n, sizeof n, "3");
     snprintf(s, sizeof s, "%s  ·  %s", t, T1("Trying next stream in {n} s…", "n", n));
     set_status(s);
     return;
   }
-  P.failAutoAt = 0;
+  P.failAutoAt = 0; P.failLastSec = -1;
   char s[400];
 #ifdef SB_PHONE
   if (P.canNext) snprintf(s, sizeof s, "%s  ·  %s", t, T("Tap to try the next stream")); else snprintf(s, sizeof s, "%s", t); /* (Back and the Sources pill are there too) */
@@ -2893,7 +2894,9 @@ void player_open_title(const char *type, const char *id, const char *name, const
 int  player_waiting(void) { return P.open && !P.closing && !P.started && !P.failed; }
 /* after a failure: the best of the other streams, behind the same art (the failed one is left out) */
 static void try_next(void) {
+  double keepAt = P.startAt < 0 ? 0.0 : P.lastPos > 1.0 ? P.lastPos : -1.0;
   fprintf(stderr, "[player] trying the next stream\n"); prepare(P.vid, 0, 0);
+  bestPos = keepAt;
   set_status(T("Choosing the best stream")); bestSess++;
   bestTok = best_choose(P.type, P.vid, best_dur(P.meta, P.type), on_best_status, on_best_done, (void *)(uintptr_t)bestSess);
 }
@@ -3015,6 +3018,7 @@ int player_cast_state(double *pos, double *du, char *title, int cap) {
   *pos = video_time(); *du = dur();
   return vs == VID_ENDED ? 4 : vs == VID_ERROR ? 5 : paused() ? 3 : vs == VID_LOADING || vs == VID_BUFFERING ? 1 : 2;
 }
+static void pics_tex_drop(void);
 static void finish_close(void) {
   ab_loop_reset();
 #ifdef SB_PHONE
@@ -3024,7 +3028,7 @@ static void finish_close(void) {
 #ifdef SB_PHONE
   { void pplat_fullscreen(int on); pplat_fullscreen(0); } /* upright again only once the player is gone (a failure keeps it sideways) */
 #endif
-  sync_stop(0); gfx_target_free(&handSnap); mo_set(&handA, 0); if (!keepVideo) video_unload(); keepVideo = 0; /* (back into its preview: it plays on there) */ asssubs_close(); relay_drop(); if (mkv) { prevspike_stop(); sp_close(); mkv_close(mkv); mkv = NULL; }
+  sync_stop(0); gfx_target_free(&handSnap); mo_set(&handA, 0); if (!keepVideo) video_unload(); keepVideo = 0; /* (back into its preview: it plays on there) */ asssubs_close(); if (picsubs_on()) picsubs_close(); pics_tex_drop(); relay_drop(); if (mkv) { prevspike_stop(); sp_close(); mkv_close(mkv); mkv = NULL; }
 #ifdef SB_PHONE
   if (P.isP2p || P.resolving) p2p_player_closed(); /* (a torrent downloading meanwhile keeps going) */
 #else
@@ -3384,9 +3388,9 @@ void player_tick(float dt) {
       if (waiting && !P.failed) { if (strcmp(why, status)) set_status(why); } else if (vs == VID_PLAYING && status[0] && !P.failed) set_status(""); } }
   if (P.failed && P.failAutoAt > 0) {
     double rem = P.failAutoAt - now_();
-    if (rem <= 0) { P.failAutoAt = 0; P.autoFailTries++; try_next(); return; }
-    static int lastSec = -1; int sec = (int)ceil(rem);
-    if (sec != lastSec) { lastSec = sec; char n[8], s[440]; snprintf(n, sizeof n, "%d", sec); snprintf(s, sizeof s, "%s  ·  %s", P.failReason, T1("Trying next stream in {n} s…", "n", n)); set_status(s); }
+    if (rem <= 0) { P.failAutoAt = 0; P.failLastSec = -1; P.autoFailTries++; try_next(); return; }
+    int sec = (int)ceil(rem); if (sec > 3) sec = 3;
+    if (sec != P.failLastSec) { P.failLastSec = sec; char n[8], s[440]; snprintf(n, sizeof n, "%d", sec); snprintf(s, sizeof s, "%s  ·  %s", P.failReason, T1("Trying next stream in {n} s…", "n", n)); set_status(s); }
   }
   if (P.live && !P.failed && P.liveT0 > 0 && now_() - P.liveT0 > 12.0) P.autoFailTries = 0;
   if (P.chapWant && P.sk.chapWait) { MkvChapter mc[64]; int n = mkv ? mkv_chapters(mkv, mc, 64) : 0; /* the file's chapters, once its head is read */
@@ -3643,13 +3647,14 @@ static void sub_pixel_shift(float *dx, float *dy) {
   int step = ((int)(now_() / 45.0)) & 7;
   *dx = OX[step]; *dy = OY[step];
 }
-typedef struct { unsigned ser; int hdrOn; int px; uint32_t col, ol; float bo; } SubStyle;
+typedef struct { unsigned ser; int hdrOn; int px; uint32_t col, ol; float bo, bright; } SubStyle;
 static const SubStyle *sub_style(void) {
   static SubStyle st; int hdrOn = sub_hdr_active();
   if (st.ser == store_serial() && st.ser && st.hdrOn == hdrOn) return &st;
   st.ser = store_serial(); st.hdrOn = hdrOn; st.px = (int)(38 * SUB_SIZES[size_idx()] / 100.0f + 0.5f); st.col = hexcol(store_get("subsColor", "#ffffff")); st.ol = hexcol(store_get("subsOutlineColor", "#000000")); st.bo = (float)atof(SUB_BGS[bg_idx()]);
   { float k = atoi(SUB_BRIGHT[bright_idx()]) / 100.0f;
     if (hdrOn) { int hb = atoi(store_get("subsHdrBright", "75")); if (hb >= 40 && hb <= 100) k *= hb / 100.0f; }
+    st.bright = k;
     st.col = col_dim(st.col, k); st.ol = col_dim(st.ol, k); asssubs_brightness(k); } /* (the brightness + HDR auto-dim: plain, embedded and styled lines alike) */
   return &st;
 }
@@ -3673,7 +3678,7 @@ static void draw_mkv_line(const MkvLine *l, float bx, float by, int px, uint32_t
   float sdx = 0, sdy = 0; sub_pixel_shift(&sdx, &sdy); bx += sdx; by += sdy;
   float lh = px * 1.35f; char buf[1024]; snprintf(buf, sizeof buf, "%s", l->t); char *lp[12]; int n = 0; for (char *c = strtok(buf, "\n"); c && n < 12; c = strtok(NULL, "\n")) lp[n++] = c;
   int an = l->an ? l->an : 2; float y = an >= 7 ? by : an >= 4 ? by - n * lh / 2 : by - n * lh; /* numpad: 7-9 hang from the point, 1-3 stand on it */
-  if (l->color) col = 0xff000000u | (l->color & 0xffffff); /* a sign keeps its own colour */
+  if (l->color) col = col_dim(0xff000000u | (l->color & 0xffffff), sub_style()->bright); /* a sign keeps its hue while respecting HDR/brightness */
   if (bo > 0 && n) { float mw = 0; for (int i = 0; i < n; i++) mw = fmaxf(mw, text_width(lp[i], px, subw(), 0)); float x0 = align == ALIGN_CENTER ? bx - mw / 2 : align == ALIGN_RIGHT ? bx - mw : bx;
     gfx_rrect(x0 - 16, y - 2, mw + 32, n * lh + 4, 8, BLACK_A((int)(bo * 255))); } /* one box around the cue's lines, as an addon's (one per line overlapped by 4 px: a darker band between them) */
   for (int i = 0; i < n; i++) { { float tw = text_width(lp[i], px, subw(), 0); if (tw > subWNow) subWNow = tw; } /* (a phone fits them beside its tray) */
@@ -3716,7 +3721,7 @@ static void sub_lines_draw(char **lp, int lines, float mw, float y, int px, uint
 /* the picture track drawn here: its decoder open while it is the one on (core/picsubs.c), the playhead handed to it each
    frame (a jump is a seek), given up after three bad packets in a row (said, and the usual choice instead) */
 static GLuint picTex[PIC_MAXR]; static int picNt; static unsigned picId;
-static void pics_tex_drop(void) { for (int i = 0; i < picNt; i++) if (picTex[i]) glDeleteTextures(1, &picTex[i]); picNt = 0; picId = 0; }
+static void pics_tex_drop(void) { for (int i = 0; i < picNt; i++) if (picTex[i]) { gfx_tex_free(picTex[i]); picTex[i] = 0; } picNt = 0; picId = 0; }
 static void pics_sync(void) {
   static int openN = -1; static const void *openMkv;
   int n = -1; if (!strncmp(P.curSub, "emb:", 4) && SL.mkv && !SL.tv && mkv) { n = atoi(P.curSub + 4); if (!pics_ours_n(n)) n = -1; }

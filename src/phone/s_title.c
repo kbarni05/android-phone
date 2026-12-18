@@ -90,7 +90,7 @@ static void facts_build(const cJSON *m) {
   if (cJSON_IsString(cj)) { char buf[400]; snprintf(buf, sizeof buf, "%s", cj->valuestring); char *sv; int k = 0; for (char *t = strtok_r(buf, ",", &sv); t && k < 2; t = strtok_r(NULL, ",", &sv)) { while (*t == ' ') t++; char *e = t + strlen(t); while (e > t && e[-1] == ' ') *--e = 0; if (!*t) continue; size_t l = strlen(co); snprintf(co + l, sizeof co - l, "%s%s", k ? ", " : "", t); k++; } }
   else if (cJSON_IsArray(cj)) { const cJSON *e; int k = 0; cJSON_ArrayForEach(e, cj) { if (k >= 2 || !cJSON_IsString(e)) break; size_t l = strlen(co); snprintf(co + l, sizeof co - l, "%s%s", k ? ", " : "", e->valuestring); k++; } }
   snprintf(D.facts[1], sizeof D.facts[1], "%s", co); }
-static void on_meta(cJSON *m, void *ud) { if ((unsigned)(uintptr_t)ud != D.gen) return; D.gotMeta = 1; if (!m) return; D.meta = m;
+static void on_meta(cJSON *m, void *ud) { if ((unsigned)(uintptr_t)ud != D.gen || SCR != SCR_DETAIL) return; D.gotMeta = 1; if (!m) return; D.meta = m;
   Item keep = D.it; sb_fill_item(&D.it, m, keep.type); if (!D.it.poster[0]) snprintf(D.it.poster, sizeof D.it.poster, "%s", keep.poster); D.it.progress = keep.progress; D.it.cw = keep.cw; snprintf(D.it.videoId, sizeof D.it.videoId, "%s", keep.videoId);
   { char db[1024]; js_html_unescape(D.it.description, db, sizeof db); snprintf(D.it.description, sizeof D.it.description, "%s", db); }
   D.genres[0] = 0; const cJSON *g; int k = 0; cJSON_ArrayForEach(g, js_arr(m, "genres")) if (cJSON_IsString(g) && k < 3) { size_t l = strlen(D.genres); snprintf(D.genres + l, sizeof D.genres - l, "%s%s", k ? "  \xc2\xb7  " : "", g->valuestring); k++; }
@@ -301,7 +301,7 @@ static void enter(const void *params) {
     else if (nh > 0) accent_scope(D.it.id, D.it.poster, D.it.logo); }
   leftPage = 0;
 }
-static void leave(void) { spoil_forget(); faces_cancel(); accent_scope(NULL, NULL, NULL); leftPage = 1; if (nh > 0) { H[nh - 1].pos = D.v.pos; H[nh - 1].tab = D.tab; } }
+static void leave(void) { D.openStreams = 0; D.gen++; spoil_forget(); faces_cancel(); accent_scope(NULL, NULL, NULL); leftPage = 1; if (nh > 0) { H[nh - 1].pos = D.v.pos; H[nh - 1].tab = D.tab; } }
 /* a title in a collection (a film series, a franchise): "Part 2 of 4 · Dune Collection" under its facts and a
    Collection pill, both opening the collection's page; known on a later frame (asked, never waited on) */
 static struct { char key[24], name[160], line[240]; int n, ix; unsigned ver, gen; Tween a; } CL;
@@ -584,15 +584,17 @@ Screen phDetail = { enter, leave, key, tick, draw, focused, NULL, NULL, origin, 
 /* what the card menu and the player ask of the title page */
 const char *detail_id(void) { return SCR == SCR_DETAIL ? D.it.id : ""; }
 void detail_open_streams(const char *vid) { for (int k = 0; k < D.ne; k++) if (!strcmp(D.eps[k].id, vid)) { ep_act(k, 0); return; } ph_streams_show(&D.it, vid, NULL); }
-void detail_refresh_watched(void) { cJSON *lit = lib_get(D.it.id); if ((lit || tw_on()) && D.watched && D.meta) lib_ep_watched_map(lit, js_arr(D.meta, "videos"), D.watched); }
+void detail_refresh_watched(void) { if (D.ne && D.meta) { int *w = watched_map(); if (w) { free(D.watched); D.watched = w; } } }
 void detail_paint_lib(void) {}
 
 /* ---- a title's trailer in the player (the Trailer action, the held card's menu): as the TV's title page does ---- */
 #include "core/trailer.h"
 #include "screens/player.h"
-static struct { unsigned tok; char type[16], id[SB_ID]; int busy; } TR;
+static struct { unsigned tok, metaTok, reqSeq; char type[16], id[SB_ID]; int busy; } TR;
 static void on_trailer(const Trailer *t, const char *err, void *ud) {
-  (void)err; (void)ud; TR.busy = 0; TR.tok = 0;
+  (void)err;
+  if ((unsigned)(uintptr_t)ud != TR.reqSeq || !TR.busy) return;
+  TR.busy = 0; TR.tok = 0;
   fprintf(stderr, "[trailer] found: %s, the player %s\n", t ? "yes" : "no", player_waiting() ? "waits" : "does not wait");
   if (!player_waiting()) return;
   if (!t) { player_close(); toast(T("No trailer available"), 2600, NULL); return; }
@@ -603,11 +605,11 @@ static void on_trailer(const Trailer *t, const char *err, void *ud) {
   player_trailer_localized(!strcmp(t->source, "ytloc"));
   app_play(&s, "other", TR.id, TR.id, 0);
 }
-static void trailer_go(const cJSON *m) { TR.tok = trailer_find_meta(m, TR.id, 0, on_trailer, NULL); }
-static void on_trailer_meta(cJSON *m, void *ud) { if ((unsigned)(uintptr_t)ud != 1 || !TR.busy) return; trailer_go(m); }
+static void trailer_go(const cJSON *m) { TR.tok = trailer_find_meta(m, TR.id, 0, on_trailer, (void *)(uintptr_t)TR.reqSeq); }
+static void on_trailer_meta(cJSON *m, void *ud) { if ((unsigned)(uintptr_t)ud != TR.metaTok || !TR.busy) return; trailer_go(m); }
 void detail_trailer(const char *type, const char *id, const char *name) {
   (void)name; if (TR.busy && TR.tok) trailer_cancel(TR.tok);
-  snprintf(TR.type, sizeof TR.type, "%s", type); snprintf(TR.id, sizeof TR.id, "%s", id); TR.busy = 1; TR.tok = 0;
+  snprintf(TR.type, sizeof TR.type, "%s", type); snprintf(TR.id, sizeof TR.id, "%s", id); TR.busy = 1; TR.tok = 0; TR.metaTok++; TR.reqSeq++;
   player_prepare("other", id, id, T("Trailer"));
-  cJSON *m = sb_meta_cached(type, id); if (m) trailer_go(m); else sb_meta(type, id, on_trailer_meta, (void *)(uintptr_t)1);
+  cJSON *m = sb_meta_cached(type, id); if (m) trailer_go(m); else sb_meta(type, id, on_trailer_meta, (void *)(uintptr_t)TR.metaTok);
 }
