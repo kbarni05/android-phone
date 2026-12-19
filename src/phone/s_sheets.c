@@ -15,6 +15,7 @@
 #include "core/best.h"
 #include "core/trailer.h"
 #include "core/rating.h"
+#include "core/tmdb.h"
 #include <stdint.h>
 #include "ui/text.h"
 #include "ui/img.h"
@@ -448,6 +449,10 @@ static void on_mage(const Rating *r, void *ud) { if ((unsigned)(uintptr_t)ud != 
 static void m_draw(float a) { ph_fly_ready(&M.it);
   const cJSON *mm = sb_meta_cached(M.it.type, M.it.id); Item full = M.it; if (mm && !full.metaLine[0]) sb_meta_line(mm, full.metaLine, sizeof full.metaLine);
   const char *desc = M.it.description[0] ? M.it.description : js_str(mm, "description", "");
+  if (tmdb_wanted(M.it.id) && !live_type(M.it.type)) {
+    const TmdbLoc *L = tmdb_loc(M.it.type, M.it.id, 1);
+    if (L && L->overview && L->overview[0]) desc = L->overview;
+  }
   float cw = SB_W - 2 * PAD, pw = 230, ph = 345, tx = PAD + pw + 26, tw = SB_W - tx - PAD;
   (void)cw; float rowH = 88, top = 46, hmax = SB_H - INS_T - 20, fixed = top + ph + 30 + INS_B + 20; /* (the story beside the poster, not under it) */
   if (M.n > 0 && fixed + M.n * rowH > hmax) { rowH = (hmax - fixed) / M.n; if (rowH < 70) rowH = 70; } /* every option in view: a little closer together when there are many */
@@ -456,7 +461,12 @@ static void m_draw(float a) { ph_fly_ready(&M.it);
   const char *pu = sb_poster_of(&M.it, buf, sizeof buf); GLuint t = pu && *pu ? img_get_shaped(pu, (int)pw, (int)ph, 18, 2) : 0;
   if (live_type(M.it.type)) { gfx_shadow(PAD, y + top + 8, pw, pw, pw / 2, 24, BLACK_A(120)); card_draw_round(&M.it, PAD, y + top, pw); } /* a channel: its round badge */
   else { gfx_shadow(PAD, y + top + 8, pw, ph, 18, 24, BLACK_A(120)); if (!t || !ph_picture(t, PAD, y + top, pw, ph, 18, WHITE_A(255))) ph_box(PAD, y + top, pw, ph, 18); }
-  float ty = y + top + 6; int nl = text_draw_wrapped(M.it.name, tx, ty, tw, 3, F_H2 - 2, 800, TXT, -0.3f, ALIGN_START, 40); ty += nl * 40 + 14;
+  const char *mName = M.it.name;
+  if (tmdb_wanted(M.it.id) && !live_type(M.it.type)) {
+    const TmdbLoc *L = tmdb_loc(M.it.type, M.it.id, 1);
+    if (L && L->name && L->name[0]) mName = L->name;
+  }
+  float ty = y + top + 6; int nl = text_draw_wrapped(mName, tx, ty, tw, 3, F_H2 - 2, 800, TXT, -0.3f, ALIGN_START, 40); ty += nl * 40 + 14;
   if (M.it.epName[0]) { int n2 = text_draw_wrapped(M.it.epName, tx, ty, tw, 2, F_SMALL + 1, 700, TXT2, 0, ALIGN_START, 32); ty += n2 * 32 + 10; }
   if (full.metaLine[0]) { meta_line_draw(&full, tx, ty, F_SMALL, WHITE_A(210)); ty += 40; }
   { const cJSON *g; char gs[160] = ""; int k = 0; cJSON_ArrayForEach(g, js_arr(mm, "genres")) if (cJSON_IsString(g) && k < 3) { size_t l = strlen(gs); snprintf(gs + l, sizeof gs - l, "%s%s", k ? "  \xc2\xb7  " : "", g->valuestring); k++; }
