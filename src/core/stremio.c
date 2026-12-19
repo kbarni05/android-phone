@@ -256,13 +256,17 @@ int sb_disc_cats(const char *type, CatalogDef *out, char (*addon)[64], int max) 
   return n;
 }
 /* the catalog behind a Discover def (its key "dc<addon>_<catalog>") */
-static const cJSON *disc_cat_of(const CatalogDef *d) { int ai, ci; if (sscanf(d->key, "dc%d_%d", &ai, &ci) != 2) return NULL; cJSON *a = sb_addons(); const cJSON *ad = a ? cJSON_GetArrayItem(a, ai) : NULL;
+static const cJSON *disc_cat_of(const CatalogDef *d) { int ai, ci; if (!d || sscanf(d->key, "dc%d_%d", &ai, &ci) != 2 || ai < 0 || ci < 0) return NULL; cJSON *a = sb_addons(); const cJSON *ad = a ? cJSON_GetArrayItem(a, ai) : NULL;
   return ad ? cJSON_GetArrayItem(js_arr(js_obj(ad, "manifest"), "catalogs"), ci) : NULL; }
 int sb_disc_cat_genres(const CatalogDef *d, char (*out)[48], int max, int *required) {
-  *required = 0; const cJSON *cat = disc_cat_of(d), *opts = NULL, *o; int req = 0, n = 0; static const char *const G[] = { "genre" };
+  if (required) *required = 0; const cJSON *cat = disc_cat_of(d), *opts = NULL, *o; int req = 0, n = 0;
   if (!cat || !addon_cat_extra(cat, "genre", &req, &opts, NULL) || !opts) return 0;
-  *required = req; (void)G;
-  cJSON_ArrayForEach(o, opts) if (cJSON_IsString(o) && o->valuestring[0] && n < max) copy_str(out[n++], 48, o->valuestring);
+  if (required) *required = req;
+  cJSON_ArrayForEach(o, opts) {
+    if (n >= max) break;
+    if (cJSON_IsString(o) && o->valuestring[0]) copy_str(out[n++], 48, o->valuestring);
+    else if (cJSON_IsNumber(o)) snprintf(out[n++], 48, "%.0f", o->valuedouble);
+  }
   return n;
 }
 /* the catalog asked with that genre (none: as it is) */
@@ -348,9 +352,11 @@ int sb_disc_defs(CatalogDef *out, int max) {
 }
 /* Discover's filters: a type ("" films and series, "movie", "series") and a genre ("" any). With a genre: every
    installed catalog of that type that offers it and can be asked with it alone, asked with it (Cinemeta's when none) */
-static int type_ok(const char *t, const char *want) { return *want ? !strcmp(t, want) : (!strcmp(t, "movie") || !strcmp(t, "series")); }
-static int has_opt(const cJSON *opts, const char *v) { const cJSON *o; cJSON_ArrayForEach(o, opts) if (cJSON_IsString(o) && !strcmp(o->valuestring, v)) return 1; return 0; }
+static int type_ok(const char *t, const char *want) { return (want && *want && strcmp(want, "*")) ? !strcmp(t, want) : (!strcmp(t, "movie") || !strcmp(t, "series")); }
+static int has_opt(const cJSON *opts, const char *v) { const cJSON *o; cJSON_ArrayForEach(o, opts) if (cJSON_IsString(o) && !strcasecmp(o->valuestring, v)) return 1; return 0; }
 int sb_disc_defs_f(CatalogDef *out, int max, const char *type, const char *genre) {
+  if (!type) type = "";
+  if (!genre) genre = "";
   if (!*type && !*genre) return sb_disc_defs(out, max);
   int n = 0;
   if (!*genre) { static CatalogDef all[128]; int m = sb_disc_defs(all, 128); for (int i = 0; i < m && n < max; i++) if (type_ok(all[i].type, type)) out[n++] = all[i]; return n; }
