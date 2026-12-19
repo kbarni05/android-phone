@@ -1,15 +1,20 @@
 {
-  "version": "1.2.63",
+  "version": "1.2.64",
   "items": [
     {
       "icon": "ph_spark",
-      "title": "Auto-Failover, MKV Track Peek & TV Handoff",
-      "text": "Fatal stream errors now auto-switch to the next best stream after 3 seconds. Long-press any stream to inspect its actual embedded video/DV, audio and subtitle tracks before playing, and pick up playback between your TV and phone in 1 tap via encrypted Cloud Sync."
+      "title": "Netflix-Style Genres & Sub-Catalog Filters",
+      "text": "Explore now includes a new Genres button with 14 color-gradient collections, a Catalog genres tab, and live sub-catalog extra filters (genre, year, sort, language, country, rating) right below the catalog rail."
+    },
+    {
+      "icon": "similar",
+      "title": "Localized Titles Everywhere",
+      "text": "Explore featured cards, More like this, Collections, card menus, and every poster/landscape card now automatically display localized titles and posters via TMDB on Hungarian and other non-English interfaces."
     },
     {
       "icon": "st_update",
-      "title": "Addon Speed Test, OLED Care & Live Diagnostics",
-      "text": "Test all addons live in Settings → Addons, enable AMOLED subtitle pixel shift & HDR subtitle brightness dimming in Night & Comfort, toggle live Stats for nerds in the player tools, plus resume rewind buffer, persistent stream sort, and full Hungarian localization."
+      "title": "Deep Stability, Memory & Safety Hardening",
+      "text": "Hardened relay/proxy, MKV peek, Cloud Sync (512 B values, immediate local scans), Trakt, Stremio, TMDB, player PGS/VobSub cleanup, Best Fit stream badge, Explore/X-Ray resets, and 64-bit Nerds stats (5/5 test suites green)."
     },
     "And much more."
   ],

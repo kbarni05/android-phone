@@ -1,5 +1,17 @@
 # Changelog (recent releases)
 
+## v1.2.64
+- **Netflix-Style Curated Genres & Sub-Catalog Filters in Explore:**
+  - Added a new **Genres** button in the Explore sheet header with **14 curated color-gradient collections** (*Action & Adrenaline*, *Sci-Fi Worlds*, *Edge-of-Seat Thrillers*, *Laugh Out Loud*, *Dark Horror & Chills*, *Crime & Noir*, *Deep Drama*, *Mystery & Twists*, *Epic Fantasy*, *Feel-Good Family*, *Animated Universes*, *Romance & Heart*, *True Stories*, *Great Adventures*) plus a **Catalog genres** tab.
+  - Restored live per-catalog **genre** and **sub-catalog extra** filters (`genre`, `year`, `sort`, `language`, `country`, `rating`, `network`) in Row 3 right beneath the catalog rail, with multi-catalog deduplicated round-robin merging for curated collections and persistent `discEx0` / `discEx1` / `discCurGenre` state.
+- **Localized Titles Across Cards, Explore & “More like this”:**
+  - `card_prep()`, `card_body()`, `card_standin()`, Explore's featured card, card action menus, and `similar.c` (*More like this* & Collections) now automatically show localized TMDB titles and posters on Hungarian and other non-English UI languages.
+- **Deep Stability, Memory & Concurrency Hardening:**
+  - Hardened shared core modules (`mkvpeek.c`, `hproxy.c`, `parental.c`, `credits.c`, `setsync.c`, `scrobble.c`, `stremio.c` with real `sb_streams_cancel()`, `trailer.c`, `ai.c`, `tmdb.c`, `trakt.c`, `addonhealth.c`).
+  - Fixed `player.c` PGS/VobSub leak & `mkv` UAF, `player_phone.c` 8 Hz ambient glass throttle & stinger layout, restored dead `Best fit` stream badge (`st_recompute_best()`), fixed `s_title.c` `detail_refresh_watched()` memory bug, `s_settings.c` default highlights (`chDef`), and `nerds.c` 64-bit mutex safety.
+- **Verification & Tests:**
+  - Added `tests/core_safety/` and expanded `addonhealth`, `mkvpeek`, and `setsync` regression tests (**5/5 suites green**), **22/22** shared module parity, and **0 missing** Hungarian i18n keys.
+
 ## v1.2.63
 - **Smart Auto-Failover (`autoTryNext`):** Fatal stream errors now display a 3-second countdown and automatically jump to the next best stream (tap to switch immediately, configurable in Settings → Playback).
 - **MKV Header Peek in Stream Picker:** Long-pressing any stream card automatically inspects its actual embedded video codec/Dolby Vision profile, audio tracks (language, codec, channels) and subtitle languages inside the action sheet.
